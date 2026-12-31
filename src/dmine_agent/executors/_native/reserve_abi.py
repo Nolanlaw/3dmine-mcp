@@ -1,9 +1,13 @@
 """Little-endian reserve geometry and field layout for the VisualMine bridge."""
 
 from collections.abc import Sequence
+import os
 from struct import pack
 
 from ...camel_ir import require_percent_grade
+
+# 3DMine reads field names in the ANSI code page of Windows.
+ANSI = "mbcs" if os.name == "nt" else "gbk"
 
 
 def _real_array(values, *, bounded=False):
@@ -67,8 +71,8 @@ def _reserve_payload(inputs, *, pack_geometry=None):
     if not geometry["ok"]:
         raise ValueError("native reserves requires a valid closed solid")
     labels = [inputs[key] for key in ("density_field", "category_field", "ore_label", "grade_field")]
-    fields = [label.encode("mbcs") for label in labels]
-    if any(not 0 < len(field) < 64 or b"\0" in field or field.decode("mbcs") != label
+    fields = [label.encode(ANSI) for label in labels]
+    if any(not 0 < len(field) < 64 or b"\0" in field or field.decode(ANSI) != label
            for field, label in zip(fields, labels)):
         raise ValueError("native reserve field exceeds the ANSI ABI bound")
     header = pack("<IIIid64s64s64s64s", 0x31535244, len(vertices), len(faces), 0, 2.7, *fields)
