@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 from time import monotonic, sleep
@@ -11,7 +12,7 @@ from uuid import uuid4
 
 from stage_wave2_topics import DESTINATION, FIXTURES, PROJECT, checked_record
 
-from dmine_agent.baseline import PY27_HOME, load_baseline, sha256
+from dmine_agent.baseline import PY27_HOME, is_link, load_baseline, sha256
 from dmine_agent.executors.native_pipe_client import Action, NativePipeClient, Status
 from dmine_agent.executors.private_desktop import PrivateDesktop, runtime_environment
 from dmine_agent.headless.topic_audit import (
@@ -30,15 +31,38 @@ class Session:
         self.pipe = NativePipeClient(pid)
         self.work = shadow / "work"
         self.staged = []
+        self._created = {}
+
+    def record_created(self, path):
+        if path.parent != self.work or is_link(path) or not path.is_file():
+            raise ValueError("expected a physical file in session work")
+        self._created[path] = path.stat()
+        if path not in self.staged:
+            self.staged.append(path)
+
+    def cleanup(self):
+        for path, created in self._created.items():
+            if not is_link(path) and path.is_file() and os.path.samestat(created, path.stat()):
+                path.unlink(missing_ok=True)
 
     def invoke(self, action, argument=""):
-        return self.pipe.call(action, self.pipe.call(Action.INSPECT).revision, argument)
+        # Some topic callers predeclare SAVE_ACTIVE paths in staged.
+        outputs = []
+        if action == Action.SAVE_ACTIVE:
+            outputs = [self.work / argument, self.work / (argument + ".json")]
+            if any(os.path.lexists(path) for path in outputs):
+                raise FileExistsError(argument)
+        reply = self.pipe.call(action, self.pipe.call(Action.INSPECT).revision, argument)
+        if reply.status == Status.OK:
+            for path in outputs:
+                self.record_created(path)
+        return reply
 
     def stage(self, source, name):
         target = self.work / (self.tag + "-" + name)
-        self.staged.append(target)
-        with target.open("xb") as stream, Path(source).open("rb") as original:
+        with Path(source).open("rb") as original, target.open("xb") as stream:
             shutil.copyfileobj(original, stream)
+        self.record_created(target)
         if sha256(target) != sha256(Path(source)):
             raise ValueError(f"shadow input differs from {name}")
         return target
@@ -52,19 +76,23 @@ class Session:
 
     def report(self, action, name):
         path = self.work / (self.tag + "-" + name + ".json")
-        self.staged.append(path)
+        if os.path.lexists(path):
+            raise FileExistsError(path)
         reply = self.invoke(action, path.name)
         if reply.status != Status.OK or not path.is_file():
             raise RuntimeError(f"{action.name} did not produce a report: {reply}")
+        self.record_created(path)
         shutil.copyfile(path, self.raw / path.name)
         return json.loads(path.read_bytes())
 
     def save_strings(self, name):
         path = self.work / (self.tag + "-" + name + ".3ds")
-        self.staged.append(path)
+        if os.path.lexists(path):
+            raise FileExistsError(path)
         report = self.report(Action.SAVE_TOPIC_STRINGS, name)
         if report["schema"] != "dmine-topic-strings/v1" or not report["saved"] or not path.is_file():
             raise RuntimeError(f"native strings were not saved: {report}")
+        self.record_created(path)
         output = self.raw / path.name
         shutil.copyfile(path, output)
         return output
@@ -116,8 +144,7 @@ def session(shadow, raw, tag):
                     raise RuntimeError("user input desktop changed during private acceptance")
     finally:
         if owned:
-            for path in owned.staged:
-                path.unlink(missing_ok=True)
+            owned.cleanup()
 
 
 def geometry(owned, name):

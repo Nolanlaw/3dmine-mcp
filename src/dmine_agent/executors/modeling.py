@@ -1,25 +1,19 @@
 """Native modeling recipes with isolated process readback and L0 reconciliation."""
 
-from contextlib import contextmanager
-import hashlib
-import json
 from pathlib import Path
-import shutil
 from time import monotonic, sleep
 
 import numpy as np
 from PIL import Image
 from scipy.ndimage import label
 
-from ..baseline import PROJECT, WAVE5, is_link, sha256
+from ..baseline import WAVE5, is_link, sha256
 from ..camel_ir import MODELING_INPUTS
 from ..headless import modeling as audit
-from ..interchange import json_bytes
-from ..ledger import file_lock
 from ..qa.visual_diff import compare_visuals, export_viewport
 from ..shadow_launcher import prepare_shadow
 from .native_pipe_client import Action, Status
-from .workflow_runtime import WorkflowRuntime, write
+from ._workflows.base import Workflow, artifact_record, phase
 
 
 MODELING = WAVE5 / "modeling"
@@ -53,23 +47,8 @@ def _visible_picks(path, count=1):
     return points
 
 
-@contextmanager
 def _phase(shadow, raw, tag, name, pids):
-    from ..sdk import Workspace
-
-    with Workspace.native(raw, shadow=shadow) as workspace:
-        run = WorkflowRuntime(workspace, raw, tag)
-        run.open(name)
-        active = run.slot.desktop.input_desktop_name()
-        if run.slot.pid in pids:
-            raise ValueError("native readback requires a newly launched process")
-        pids.append(run.slot.pid)
-        run.record({"pid": run.slot.pid, "desktop": run.slot.desktop.name, "opened": name})
-        try:
-            yield run
-        finally:
-            if run.slot.desktop is None or run.slot.desktop.input_desktop_name() != active:
-                raise RuntimeError("native workflow could not verify the input desktop")
+    return phase(shadow, raw, tag, pids, drawing=name)
 
 
 def _terrain(shadow, raw, source, pids):
@@ -207,10 +186,6 @@ def _bench(shadow, raw, source, pids):
     return [rings, bench], summary | result
 
 
-def artifact_record(path):
-    return {"path": path.relative_to(PROJECT).as_posix(), "sha256": sha256(path), "bytes": path.stat().st_size}
-
-
 def run_workflow(request, workspace):
     """Stage authorized input, and publish a receipt only after independent native readback."""
     operation = request.operation
@@ -219,41 +194,13 @@ def run_workflow(request, workspace):
     source = request.inputs["file_ref"]
     if not isinstance(source, Path) or source.suffix.lower() != MODELING_INPUTS[operation] or is_link(source):
         raise ValueError(f"{operation} requires a physical {MODELING_INPUTS[operation]} asset")
-    scope = [workspace, request.operation_id, request.node_id]
-    key = hashlib.sha256(json_bytes(scope)).hexdigest()[:24]
-    raw = MODELING / key
-    done = raw / "result.json"
     inputs = {"operation": operation, "asset_generation": request.expected_generation, "source_sha256": sha256(source)}
-    with file_lock(MODELING / f"{key}.lock"):
-        if raw.exists():
-            if not done.is_file() or is_link(done):
-                return {"blocked": True, "code": "MODELING_NOT_VERIFIED", "evidence": raw.relative_to(PROJECT).as_posix()}
-            result = json.loads(done.read_bytes())
-            if result["inputs"] != inputs:
-                raise ValueError("modeling operation ID is already associated with another source")
-            for artifact in result["artifacts"]:
-                path = PROJECT / artifact["path"]
-                if path.parent != raw or is_link(path) or artifact_record(path) != artifact:
-                    raise ValueError("native workflow artifact changed since verification")
-            return {"receipt": result}
-        raw.mkdir(parents=True)
-        staged = raw / ("input" + source.suffix.lower())
-        shutil.copyfile(source, staged)
-        if sha256(staged) != inputs["source_sha256"]:
-            raise ValueError("registered source changed while making its work copy")
-        from ..sdk import NATIVE_BRIDGE
+    copies = {"file_ref": (source, "input" + source.suffix.lower(), inputs["source_sha256"])}
+    handlers = dict(zip(MODELING_INPUTS, (_terrain, _section, _tunnel, _bench), strict=True))
 
-        shadow = Path(prepare_shadow(instance=f"model-{key}", bridge=NATIVE_BRIDGE, enable_py27=True,
-                                     graphics_device=0)["path"])
-        handlers = dict(zip(MODELING_INPUTS, (_terrain, _section, _tunnel, _bench), strict=True))
-        pids = []
-        try:
-            products, math = handlers[operation](shadow, raw, staged, pids)
-        except (OSError, RuntimeError, ValueError) as exc:
-            failure = raw / "failure.json"
-            write(failure, {"inputs": inputs, "pid_history": pids, "type": type(exc).__name__, "error": str(exc)})
-            return {"blocked": True, "code": "MODELING_NOT_VERIFIED", "evidence": failure.relative_to(PROJECT).as_posix()}
-        result = {"schema": "dmine-modeling/v1", "inputs": inputs, "native_pids": pids,
-                  "artifacts": [artifact_record(path) for path in products], "l0": math}
-        write(done, result)
-        return {"receipt": result}
+    def recipe(shadow, raw, staged, pids):
+        products, math = handlers[operation](shadow, raw, staged["file_ref"], pids)
+        return {"schema": "dmine-modeling/v1", "native_pids": pids,
+                "artifacts": [artifact_record(path) for path in products], "l0": math}
+
+    return Workflow(MODELING, "modeling", "model", prepare_shadow).run(request, workspace, inputs, copies, recipe)

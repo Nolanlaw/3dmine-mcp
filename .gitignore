@@ -12,3 +12,7 @@ __pycache__/
 build/
 dist/
 
+
+# Prebuilt helpers shipped with the project
+!/native/DmineUiaProbe/build/
+!/native/Module_99_AgentBridge/build/

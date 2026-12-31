@@ -1,23 +1,19 @@
 """Read and verify the frozen 3DMine 2017.5 installation inventory."""
 
-import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
-import stat
 
-PROJECT = Path(__file__).resolve().parents[2]
-WAVE5 = PROJECT / ".wave5"
-SHADOW_CACHE = WAVE5 / "runtime"
-LEGACY_SHADOW_CACHE = PROJECT / ".shadow-runtime"
-PY27_HOME = LEGACY_SHADOW_CACHE / "py27"
-INSTALL = Path("E:/3DMine")
-BASELINE = PROJECT / "data/dmine-baseline-2017.5.json"
+from ._infra.files import OPAQUE_LICENSES, installation_digest, is_link, sha256
+from ._infra.paths import (
+    BASELINE, INSTALL, LEGACY_SHADOW_CACHE, PROJECT, PY27_HOME, SHADOW_CACHE, WAVE5,
+)
 
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+__all__ = [
+    "BASELINE", "INSTALL", "LEGACY_SHADOW_CACHE", "OPAQUE_LICENSES", "PROJECT", "PY27_HOME",
+    "SHADOW_CACHE", "WAVE5", "installation_digest", "inventory", "is_link", "load_baseline",
+    "sha256", "verify_install",
+]
 
 
 def load_baseline(path: Path = BASELINE) -> dict:
@@ -36,13 +32,6 @@ def load_baseline(path: Path = BASELINE) -> dict:
         ):
             raise ValueError(f"invalid baseline entry: {name}")
     return entries
-
-
-def is_link(path: Path) -> bool:
-    info = path.lstat()
-    return path.is_symlink() or bool(
-        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    )
 
 
 def inventory(root: Path, *, opaque_digest=None) -> dict:
@@ -67,8 +56,6 @@ def inventory(root: Path, *, opaque_digest=None) -> dict:
 
 
 def verify_install(root: Path = INSTALL, baseline: Path = BASELINE) -> dict:
-    from .shadow_launcher import installation_digest
-
     expected = load_baseline(baseline)
     actual = inventory(root, opaque_digest=installation_digest)
     missing = sorted(expected.keys() - actual.keys())

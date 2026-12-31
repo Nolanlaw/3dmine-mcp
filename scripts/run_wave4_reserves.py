@@ -28,9 +28,10 @@ def native_totals(owned):
     for index, mesh in enumerate(geometry["surfaces"]):
         name = f"direct-{index}"
         payload = owned.work / f"{owned.tag}-{name}.res"
-        owned.staged.append(payload)
+        content = _reserve_payload(FIELDS | {"solid_ref": mesh})
         with payload.open("xb") as stream:
-            stream.write(_reserve_payload(FIELDS | {"solid_ref": mesh}))
+            stream.write(content)
+        owned.record_created(payload)
         records.append(owned.report(Action.DIRECT_RESERVES, name))
     print("native", json.dumps(records), flush=True)
     keys = ("volume_m3", "ore_tonnes", "other_tonnes", "metal_tonnes")
@@ -44,6 +45,14 @@ def native_totals(owned):
     print("independent", json.dumps(independent), flush=True)
     return {"pid": owned.pid, "solids": records, "native": totals, "independent": independent,
             "cell_count": len(cells)}
+
+
+def reserve_residuals(native, independent):
+    residuals = {}
+    for key in ("volume_m3", "ore_tonnes", "metal_tonnes"):
+        error = abs(native[key] - independent[key])
+        residuals[key] = error if independent[key] == 0 else error / abs(independent[key])
+    return residuals
 
 
 def main():
@@ -62,8 +71,7 @@ def main():
         first = native_totals(owned)
     with session(shadow, raw, tag + "-reopen") as owned:
         reopened = native_totals(owned)
-    residuals = {key: abs(first["native"][key] - first["independent"][key]) / first["independent"][key]
-                 for key in ("volume_m3", "ore_tonnes", "metal_tonnes")}
+    residuals = reserve_residuals(first["native"], first["independent"])
     result = {"schema": "dmine-wave4-reserves/v1", "utc": datetime.now(timezone.utc).isoformat(),
               "bridge_sha256": bridge_hash, "fields": FIELDS, "first": first, "reopened": reopened,
               "relative_residuals": residuals, "raw": str(raw.relative_to(PROJECT))}

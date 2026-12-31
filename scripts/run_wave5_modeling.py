@@ -1,7 +1,6 @@
 """Run all four private-desktop modeling recipes against frozen vendor examples."""
 
 import argparse
-from pathlib import Path
 import shutil
 from uuid import uuid4
 

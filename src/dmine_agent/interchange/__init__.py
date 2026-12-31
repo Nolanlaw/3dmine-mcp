@@ -1,53 +1,16 @@
 """Bidirectional geo-icd/v2 packages with authenticated sidecar readback."""
 
-from dataclasses import asdict
-import hashlib
-import json
-from math import isfinite
 import re
 from types import MappingProxyType
 
 from shapely.geometry import Polygon
 
 from ..headless.crs_guard import SpatialReference, assert_same_crs, check_point
+from ._bundle import ENCODINGS, FACETS, _fingerprints, _sha
+from ._common import _ASSAY_UNITS, _number, _require_keys, _validate_assays, decode_json, digest, json_bytes
 
 
-FACETS = ("crs", "axis_order", "units", "topology", "entity_semantics", "geology",
-          "assay_units", "lineage", "consumption")
 KINDS = {"point": 1, "line": 2, "polygon": 4, "mesh": 3}
-ENCODINGS = {"utf-8", "gb18030"}
-_HEX = re.compile(r"[a-f0-9]{64}")
-
-
-def json_bytes(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":")).encode("utf-8")
-
-
-def digest(raw):
-    return hashlib.sha256(raw).hexdigest()
-
-
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON key")
-        result[key] = value
-    return result
-
-
-def decode_json(raw):
-    return json.loads(raw.decode("utf-8", errors="strict"), object_pairs_hook=_unique)
-
-
-def _require_keys(value, keys):
-    if type(value) is not dict or value.keys() != set(keys):
-        raise ValueError(f"expected fields {', '.join(keys)}")
-
-
-def _sha(value):
-    if type(value) is not str or not _HEX.fullmatch(value):
-        raise ValueError("a SHA-256 digest is required")
 
 
 def _reference(facets):
@@ -72,8 +35,14 @@ def facets_for(reference, *, source_sha256, assay_units=None, consumer="3dmine-a
             "consumption": {"consumer": consumer, "schema": "geo-icd-receipt/v2"}}
 
 
-def _number(value):
-    return type(value) in {int, float} and isfinite(value)
+def _validate_faces(kind, points, faces):
+    if kind == "mesh":
+        if not faces or any(type(face) is not list or len(face) != 3 or
+                            any(type(i) is not int or i < 0 or i >= len(points) for i in face) or
+                            len(set(face)) != 3 for face in faces):
+            raise ValueError("mesh requires valid indexed triangles")
+    elif faces:
+        raise ValueError("only a mesh can carry indexed faces")
 
 
 def _validate_feature(feature, reference, facets):
@@ -92,21 +61,10 @@ def _validate_feature(feature, reference, facets):
         raise ValueError("point geometry requires one coordinate")
     if kind == "polygon" and (points[0] != points[-1] or not Polygon([p[:2] for p in points]).is_valid):
         raise ValueError("polygon requires a valid closed exterior ring")
-    if kind == "mesh":
-        if not faces or any(type(face) is not list or len(face) != 3 or
-                            any(type(i) is not int or i < 0 or i >= len(points) for i in face) or
-                            len(set(face)) != 3 for face in faces):
-            raise ValueError("mesh requires valid indexed triangles")
-    elif faces:
-        raise ValueError("only a mesh can carry indexed faces")
-    if type(feature["geology"]) is not dict or type(feature["assays"]) is not dict:
-        raise ValueError("the geology and assays facets require objects")
-    for name, value in feature["assays"].items():
-        if name not in facets["assay_units"] or not _number(value):
-            raise ValueError("an assay lacks unit provenance or a finite value")
-        role = facets["assay_units"][name]["role"]
-        if role == "bulk_density" and value <= 0 or role == "grade" and value < 0:
-            raise ValueError("grade or bulk density outside its physical bounds")
+    _validate_faces(kind, points, faces)
+    if type(feature["geology"]) is not dict:
+        raise ValueError("the geology facet requires an object")
+    _validate_assays(feature["assays"], facets["assay_units"])
 
 
 def validate(document):
@@ -131,8 +89,7 @@ def validate(document):
         raise ValueError("assay_units must be an object")
     for name, specification in facets["assay_units"].items():
         _require_keys(specification, ("role", "unit", "source"))
-        allowed = {"grade": {"percent", "fraction", "g/t"}, "bulk_density": {"t/m3", "kg/m3", "g/cm3"}}
-        if (not name or specification["unit"] not in allowed.get(specification["role"], ()) or
+        if (not name or specification["unit"] not in _ASSAY_UNITS.get(specification["role"], ()) or
                 type(specification["source"]) is not str or not specification["source"].strip()):
             raise ValueError("invalid assay unit or missing provenance")
     if type(doc["features"]) is not list or type(doc["blocks"]) is not list or type(doc["drillholes"]) is not dict:
@@ -145,18 +102,6 @@ def validate(document):
 
     validate_tables(doc["drillholes"], doc["blocks"], reference, facets["assay_units"])
     return doc, reference
-
-
-def _fingerprints(doc):
-    f, features = doc["facets"], doc["features"]
-    components = [
-        f["crs"], f["axis_order"], f["units"],
-        [f["topology"], [[x["id"], x["kind"], x["coordinates"], x["faces"]] for x in features]],
-        [f["entity_semantics"], [[x["id"], x["semantic"]] for x in features]],
-        [f["geology"], [x["geology"] for x in features], doc["drillholes"], doc["blocks"]],
-        [f["assay_units"], [x["assays"] for x in features]], f["lineage"], f["consumption"],
-    ]
-    return {name: digest(json_bytes(value)) for name, value in zip(FACETS, components, strict=True)}
 
 
 def export_bundle(document, target, *, encoding="utf-8"):

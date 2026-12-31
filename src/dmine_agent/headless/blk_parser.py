@@ -1,169 +1,185 @@
-"""Read observed 3DMine container headers and explicit XYZ text exports."""
+"""Read native headers, text geometry and streaming XYZ block exports."""
 
-from collections import Counter
 import csv
-import math
+import io
+from itertools import chain
 from pathlib import Path
-import re
-import struct
 
-BLK_MAGIC = {"3DMine_Block_Model_2.0", "3DMine块体模型 2.0版"}
-SOLID_MAGIC = "3DMine_2011_Bin"
+import numpy as np
 
-
-def _string(data, offset):
-    if offset >= len(data):
-        raise ValueError("incomplete length-prefixed string")
-    end = offset + 1 + data[offset]
-    if end > len(data) or end == offset + 1:
-        raise ValueError("invalid length-prefixed string")
-    return data[offset + 1:end].decode("gb18030"), end
+from ._blocks.dialect import (CATEGORY, XYZ, block_delimiter as _block_delimiter,
+                              block_encoding as _block_encoding, block_rows as _block_rows, read_header)
+from ._blocks.native import (BLK_MAGIC, SOLID_MAGIC, audit_native, block_header, line_header,
+                             read_3ds_xyz, solid_header)
+from ._blocks.stats import Column
 
 
-def block_header(path: Path) -> dict:
-    with Path(path).open("rb") as stream:
-        data = stream.read(32768)
-        stream.seek(0, 2)
-        size = stream.tell()
-    signature, offset = _string(data, 0)
-    if signature not in BLK_MAGIC:
-        raise ValueError("unrecognized 3DMine block format")
-    prefix = struct.Struct("<2i10dBI")
-    if len(data) < offset + prefix.size:
-        raise ValueError("truncated block header")
-    slots = prefix.unpack_from(data, offset)
-    if not all(math.isfinite(value) for value in slots[2:12]):
-        raise ValueError("nonfinite block header")
-    flag, count = slots[-2:]
-    if count > 256:
-        raise ValueError("unsupported legacy block attribute dictionary")
-    boundary = offset + prefix.size
-    fields = []
-    for _ in range(count):
-        field, boundary = _string(data, boundary)
-        if len(data) < boundary + 4:
-            raise ValueError("truncated block attribute")
-        fields.append({"name": field, "storage_code": struct.unpack_from("<I", data, boundary)[0]})
-        boundary += 4
-    return {"format": signature, "file_bytes": size, "header_int32_slots": list(slots[:2]),
-            "header_float64_slots": list(slots[2:12]), "header_byte": flag, "fields": fields,
-            "decoded_bytes": boundary, "opaque_payload_bytes": size - boundary,
-            "decode_scope": "observed header and attribute dictionary"}
+__all__ = [
+    "BLK_MAGIC", "SOLID_MAGIC", "audit_native", "block_header", "block_text_stats",
+    "line_header", "read_3ds_xyz", "solid_header", "_block_delimiter", "_block_rows",
+]
 
 
-def solid_header(path: Path) -> dict:
-    path = Path(path)
-    with path.open("rb") as stream:
-        head = stream.read(300)
-    signature, offset = _string(head, 0)
-    if signature != SOLID_MAGIC or len(head) < offset + 4:
-        raise ValueError("unrecognized 3DMine solid format")
-    first_class, boundary = _string(head, offset + 4)
-    if not re.fullmatch(r"Ac[A-Za-z0-9_]+", first_class):
-        raise ValueError("unsupported first solid entity header")
-    size = path.stat().st_size
-    return {"format": signature, "file_bytes": size, "first_entity_class": first_class,
-            "reserved_word": struct.unpack_from("<I", head, offset)[0],
-            "decoded_bytes": boundary, "opaque_payload_bytes": size - boundary,
-            "decode_scope": "signature and first entity class"}
+def _category(value):
+    if not value.strip():
+        raise ValueError("empty category")
+    return 0.
 
 
-def line_header(path: Path) -> dict:
-    path = Path(path)
-    with path.open(encoding="gb18030", newline="") as stream:
-        descriptor = stream.readline().strip()
-        match = re.fullmatch(r"file_version=(3DMine_\d{4})", stream.readline().strip())
-        if not match or ", 3DMine " not in descriptor:
-            raise ValueError("unrecognized 3DMine text line header")
-        styles, separators, vertices = 0, 0, 0
-        counts = Counter()
-        lo, hi = [math.inf] * 3, [-math.inf] * 3
-        body = False
-        for line_number, line in enumerate(stream, 3):
-            if not line.strip():
-                continue
-            fields = line.strip().removesuffix(",").split(",")
-            values = [float(value) for value in fields]
-            if not all(math.isfinite(value) for value in values):
-                raise ValueError(f"nonfinite 3DS record at line {line_number}")
-            if not body:
-                if len(values) == 8 and not any(values):
-                    body = True
-                elif len(values) == 9:
-                    styles += 1
-                else:
-                    raise ValueError(f"unsupported 3DS style record at line {line_number}")
-                continue
-            if len(values) != 4 or not values[0].is_integer():
-                raise ValueError(f"unsupported 3DS point record at line {line_number}")
-            if not any(values):
-                separators += 1
-            else:
-                vertices += 1
-                counts[int(values[0])] += 1
-                lo = [min(x, y) for x, y in zip(lo, values[1:])]
-                hi = [max(x, y) for x, y in zip(hi, values[1:])]
-    if not body:
-        raise ValueError("missing 3DS point-section separator")
-    return {"format": match[1], "file_bytes": path.stat().st_size, "style_records": styles,
-            "separator_records": separators, "vertex_records": vertices,
-            "record_ids": {str(key): value for key, value in sorted(counts.items())},
-            "xyz_bounds": [lo, hi] if vertices else None,
-            "decode_scope": "style record widths and point coordinates"}
+def _fixed_decimals(chunk, width, delimiter):
+    """Fast path for short, signed ASCII decimals.
+
+    At most 15 positions including the decimal point keep all intermediate
+    integers exactly representable. Perform just one rounded division per
+    value. More general floats and irregular records go through loadtxt/CSV.
+    """
+    if not delimiter or not chunk.isascii():
+        return None
+    raw = chunk.replace("\r\n", "\n").encode("ascii")
+    if not raw.endswith(b"\n"):
+        raw += b"\n"
+    table = bytearray([255]) * 256
+    for code, char in enumerate(b"0123456789.-" + delimiter.encode("ascii") + b"\n"):
+        table[char] = code
+    digits = np.frombuffer(raw.translate(table), dtype=np.uint8)
+    if digits.max() > 13:
+        return None
+    ends = np.flatnonzero(digits >= 12)
+    # Require one line break at every width-th separator. Checking only the
+    # total number of tokens would allow a short row to borrow the next one.
+    if (len(ends) != width * raw.count(b"\n") or
+            not np.all(digits[ends[width - 1::width]] == 13)):
+        return None
+    starts = np.empty_like(ends)
+    starts[0] = 0
+    starts[1:] = ends[:-1] + 1
+    negative = digits[starts] == 11
+    lengths = (ends - starts - negative).reshape(-1, width).T.copy()
+    if lengths.min() <= 0 or lengths.max() > 15:
+        return None
+    ends = ends.reshape(-1, width).T.copy()
+    values = np.empty(ends.shape)
+    for last, size, out in zip(ends, lengths, values):
+        shortest = size.min()
+        out[:] = digits[last - 1]
+        if out.max() > 9:
+            return None
+        scale = None
+        for k in range(2, size.max() + 1):
+            digit = digits[last - k]
+            if k > shortest:
+                digit[size < k] = 0
+            high = digit.max()
+            if high >= 10:
+                if high > 10:
+                    return None
+                dot = digit == 10
+                if scale is None:
+                    scale = np.ones(len(out))
+                elif (dot & (scale != 1)).any():
+                    return None  # a second decimal point in the same field
+                # Shift lower digits once to leave a zero at the dot.
+                # Columns may mix integers and different decimal precisions.
+                scale[dot] = 10. ** k
+                digit[dot] = 0
+                np.multiply(out, 10., out=out, where=dot)
+            out += digit * (10. ** (k - 1))
+        if scale is not None:
+            out /= scale
+    result = values.T
+    np.negative(result, out=result, where=negative.reshape(result.shape))
+    return result
 
 
-def audit_native(path: Path) -> dict:
-    path = Path(path)
-    readers = {".blk": block_header, ".3dm": solid_header, ".3ds": line_header}
-    if path.suffix.lower() not in readers:
-        raise ValueError("expected .blk, .3dm or .3ds")
-    return readers[path.suffix.lower()](path)
-
-
-def block_text_stats(path: Path, *, encoding="gb18030", sentinel=-99.0) -> dict:
-    """Statistics for CSV or whitespace text with explicit case-insensitive X/Y/Z headers."""
-    counts, sums, minimum, maximum = Counter(), Counter(), {}, {}
-    missing = Counter()
-    with Path(path).open(encoding=encoding, newline="") as stream:
-        sample = stream.readline()
-        if "\0" in sample:
+def _text_chunks(stream, width, delimiter, converters):
+    # About 16k typical rows. Read through the last physical record so even
+    # an oversized row is parsed once. Preserve CR/LF in quoted fields.
+    while chunk := stream.read(256 * 1024):
+        if not chunk.endswith("\n"):
+            chunk += stream.readline()
+        if "\0" in chunk:
             raise ValueError("binary data cannot be treated as block text")
-        delimiter = "," if "," in sample else "\t" if "\t" in sample else ";" if ";" in sample else None
-        stream.seek(0)
-        rows = csv.reader(stream, delimiter=delimiter, strict=True) if delimiter else (
-            line.split() for line in stream
-        )
-        try:
-            names = [label.strip().casefold() for label in next(rows)]
-        except StopIteration as exc:
-            raise ValueError("missing block text header") from exc
-        if not {"x", "y", "z"} <= set(names) or len(set(names)) != len(names) or "" in names:
-            raise ValueError("XYZ headers and unique column names are required")
-        n = 0
-        categorical = {name for name in names if name in {"type", "domain", "rock", "lithology"}}
-        for line, row in enumerate(rows, 2):
-            if not any(value.strip() for value in row):
+        quoted = '"' in chunk
+        if not quoted and not converters and len(chunk) >= 8192 and csv.field_size_limit() >= 16:
+            values = _fixed_decimals(chunk, width, delimiter)
+            if values is not None and np.isfinite(values).all():
+                yield values, None
                 continue
-            if len(row) != len(names):
-                raise ValueError(f"block text column mismatch at line {line}")
-            n += 1
-            for name, value in zip(names, row):
-                if name in categorical:
+        if quoted or "\r" in chunk:
+            lines = io.StringIO(chunk, newline="").readlines()
+        else:
+            lines = chunk.removesuffix("\n").split("\n")
+        values = None if quoted else _numeric_chunk(lines, width, delimiter, converters)
+        yield values, lines
+
+
+def _numeric_chunk(lines, width, delimiter, converters):
+    """Let loadtxt check *each* record width, including ignored categorical fields."""
+    # Hand long records to the same field-size guard as quoted CSV.
+    if not lines[0].strip() or max(map(len, lines)) > csv.field_size_limit():
+        return None
+    try:
+        values = np.loadtxt(lines, delimiter=delimiter, comments=None, converters=converters or None,
+                            dtype=np.float64, ndmin=2, encoding="utf-8")
+    except ValueError:
+        return None
+    if values.shape != (len(lines), width) or not np.isfinite(values).all():
+        return None
+    return values
+
+
+def _fallback_rows(lines, stream, delimiter):
+    if delimiter is None:
+        yield from (line.split() for line in lines)
+        return
+    # Finish the last quoted record even if it crosses a chunk boundary.
+    reader = csv.reader(chain(lines, stream), delimiter=delimiter, strict=True)
+    while reader.line_num < len(lines):
+        yield next(reader)
+
+
+def _statistics(stream, names, delimiter, sentinel):
+    numeric = [(i, name, Column()) for i, name in enumerate(names) if name not in CATEGORY]
+    converters = {i: _category for i, name in enumerate(names) if name in CATEGORY}
+    n, line = 0, 1
+    for values, lines in _text_chunks(stream, len(names), delimiter, converters):
+        if values is not None:
+            n += len(values)
+            line += len(values)
+            for col, name, stats in numeric:
+                valid = values[:, col]
+                stats.batch(valid if name in XYZ else valid[valid != sentinel])
+            continue
+        try:
+            for row in _fallback_rows(lines, stream, delimiter):
+                line += 1
+                if any("\0" in value for value in row):
+                    raise ValueError("binary data cannot be treated as block text")
+                if delimiter is None and any(len(value) > csv.field_size_limit() for value in row):
+                    raise ValueError(f"field larger than field limit ({csv.field_size_limit()}) at line {line}")
+                if not any(value.strip() for value in row):
                     continue
-                measurement = float(value) if value.strip() else sentinel
-                if not math.isfinite(measurement):
-                    raise ValueError(f"nonfinite block text value at line {line}")
-                if value.strip() == "" or (name not in {"x", "y", "z"} and measurement == sentinel):
-                    if name in {"x", "y", "z"}:
-                        raise ValueError(f"missing coordinate at line {line}")
-                    missing[name] += 1
-                    continue
-                counts[name] += 1
-                sums[name] += measurement
-                minimum[name] = min(measurement, minimum.get(name, math.inf))
-                maximum[name] = max(measurement, maximum.get(name, -math.inf))
-    return {"rows": n, "columns": names, "statistics": {
-        name: {"count": counts[name], "missing": missing[name], "min": minimum.get(name),
-               "max": maximum.get(name), "mean": sums[name] / counts[name] if counts[name] else None}
-        for name in names if name not in categorical
-    }}
+                if len(row) != len(names):
+                    raise ValueError(f"block text column mismatch at line {line}")
+                n += 1
+                for col, name, stats in numeric:
+                    stats.scalar(row[col], name, sentinel, line)
+        except csv.Error as exc:
+            raise ValueError(f"{exc} at line {line + 1}") from exc
+    return n, {name: stats.summary(n) for _, name, stats in numeric}
+
+
+def block_text_stats(path: Path, *, encoding: str | None = None, sentinel=-99.0) -> dict:
+    """Stream XYZ text. Every field shares csv.field_size_limit() in characters."""
+    source = Path(path)
+    with (source.open("rb") if encoding is None else source.open(encoding=encoding, newline="")) as stream:
+        if isinstance(stream, io.TextIOBase):
+            encoding = encoding or stream.encoding or "unicode"
+        else:
+            if encoding is None:
+                encoding = _block_encoding(stream)
+            stream.seek(0)
+            stream = io.TextIOWrapper(stream, encoding=encoding, errors="strict", newline="")
+        names, delimiter = read_header(stream)
+        n, statistics = _statistics(stream, names, delimiter, sentinel)
+    return {"encoding": encoding, "rows": n, "columns": names, "statistics": statistics}

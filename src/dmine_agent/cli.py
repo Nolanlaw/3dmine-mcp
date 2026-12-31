@@ -6,9 +6,6 @@ import os
 from pathlib import Path
 import sys
 
-from .sdk import DEFAULT_CATALOG, DEFAULT_DIRECTORY, Workspace
-from .surfaces import PROFILES, ToolService
-
 
 def _write(value, compact):
     text = json.dumps(value, ensure_ascii=False, allow_nan=False,
@@ -22,6 +19,8 @@ def _write(value, compact):
 
 
 def _repl(service):
+    from .surfaces import error_envelope
+
     if sys.stdin.isatty():
         print('Enter {"tool":"dmine_status","arguments":{}} or exit.', file=sys.stderr)
     source = sys.stdin if sys.stdin.isatty() else getattr(sys.stdin, "buffer", sys.stdin)
@@ -33,20 +32,23 @@ def _repl(service):
                 break
             request = json.loads(line)
             result = service.call(request["tool"], request.get("arguments", {}))
-        except (ValueError, TypeError, AttributeError, KeyError) as exc:
-            result = {"status": "error", "data": {"message": str(exc)}}
+        except Exception as exc:
+            result = error_envelope(exc)
         _write(result, True)
     return 0
 
 
 def main(argv=None):
+    from .surfaces import PROFILES
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--profile", choices=PROFILES, default="hybrid")
-    parser.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
-    parser.add_argument("--assets", type=Path, default=DEFAULT_DIRECTORY)
+    parser.add_argument("--catalog", type=Path)
+    parser.add_argument("--assets", type=Path)
     parser.add_argument("--native", action="store_true", default=os.environ.get("DMINE_NATIVE_RUNTIME") == "1",
                         help="enable the private Windows runtime and native plan operations")
+    parser.add_argument("--auth-token", help="HTTP Bearer token for serve (default DMINE_HTTP_TOKEN)")
     commands = parser.add_subparsers(dest="command", required=True)
     discover = commands.add_parser("discover")
     discover.add_argument("query")
@@ -56,9 +58,23 @@ def main(argv=None):
     call.add_argument("--args", type=json.loads, default={})
     commands.add_parser("tools")
     commands.add_parser("repl")
+    serve = commands.add_parser("serve", help="serve loopback HTTP for a single trusted user",
+                                description="All clients share one workspace. Use DMINE_HTTP_TOKEN for Bearer auth.")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--auth-token", default=argparse.SUPPRESS, help="require this HTTP Bearer token")
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        from .mcp_server import serve_http
+
+        if not 1 <= args.port <= 65535:
+            parser.error("--port must be in 1–65535")
+        return serve_http(args)
+
+    from .sdk import DEFAULT_CATALOG, DEFAULT_DIRECTORY, Workspace
+    from .surfaces import ToolService
+
     factory = Workspace.native if args.native else Workspace.demo
-    with factory(args.assets, catalog=args.catalog) as workspace:
+    with factory(args.assets or DEFAULT_DIRECTORY, catalog=args.catalog or DEFAULT_CATALOG) as workspace:
         service = ToolService(workspace, args.profile)
         if args.command == "repl":
             return _repl(service)

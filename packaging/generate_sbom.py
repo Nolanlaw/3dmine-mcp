@@ -18,11 +18,16 @@ from packaging.utils import canonicalize_name
 ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / "packaging/sbom.spdx.json"
 PACKAGE = "SPDXRef-3dmine-agent"
+NATIVE = {
+    "SPDXRef-NativeBridge": ROOT / "native/Module_99_AgentBridge/build/Module_99_AgentBridge.dll",
+    "SPDXRef-UiaProbe": ROOT / "native/DmineUiaProbe/build/DmineUiaProbe.exe",
+}
 _EXACT = {
     ("pywin32", "311"): ("BSD-3-Clause", "win32/license.txt", "redistribution and use in source and binary forms"),
 }
 _LABELS = {"bsd 3-clause": "BSD-3-Clause", "bsd 3-clause license": "BSD-3-Clause",
-           "mit license": "MIT", "apache software license": "Apache-2.0", "isc license (iscl)": "ISC"}
+           "mit license": "MIT", "apache software license": "Apache-2.0", "isc license (iscl)": "ISC",
+           "mozilla public license 2.0 (mpl 2.0)": "MPL-2.0"}
 
 
 def _expression(value):
@@ -83,10 +88,28 @@ def resolve_license(dist, name, extracted):
     raise ValueError(f"unresolved license for {name}=={dist.version}")
 
 
-def _package(identifier, name, version, license_id, evidence, *, location="NONE", purl=None):
+def source_digest():
+    """Hash a sorted sha256sum inventory, with repository-relative POSIX names and LF."""
+    sources = {path.relative_to(ROOT).as_posix(): path for path in (ROOT / "src/dmine_agent").rglob("*.py")}
+    if not sources:
+        raise ValueError("empty Python source tree")
+    digest = hashlib.sha256()
+    for name, path in sorted(sources.items()):
+        digest.update(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {name}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
+def release_digests():
+    return {PACKAGE: source_digest(), **{identifier: hashlib.sha256(path.read_bytes()).hexdigest()
+                                        for identifier, path in NATIVE.items()}}
+
+
+def _package(identifier, name, version, license_id, evidence, *, location="NONE", purl=None, checksum=None):
     result = {"SPDXID": identifier, "name": name, "versionInfo": version, "downloadLocation": location,
               "filesAnalyzed": False, "licenseDeclared": license_id, "licenseConcluded": license_id,
               "licenseComments": evidence}
+    if checksum is not None:
+        result["checksums"] = [{"algorithm": "SHA256", "checksumValue": checksum}]
     if purl:
         result["externalRefs"] = [{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl",
                                    "referenceLocator": purl}]
@@ -96,15 +119,19 @@ def _package(identifier, name, version, license_id, evidence, *, location="NONE"
 def build(created):
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]
-    license_id = project["license"]["text"]
+    license_id = project["license"]
     if canonicalize_license_expression(license_id) != license_id:
         raise ValueError("project license is not a canonical SPDX expression")
-    packages = [_package(PACKAGE, project["name"], project["version"], license_id, "Repository LICENSE")]
+    checksums = release_digests()
+    packages = [_package(PACKAGE, project["name"], project["version"], license_id, "Repository LICENSE",
+                         checksum=checksums[PACKAGE])]
+    packages[0]["comment"] = ("SHA256 of sorted UTF-8 lines for src/dmine_agent/**/*.py: "
+                              "lowercase file SHA256, two spaces, repository-relative POSIX path, LF.")
     extracted = {}
     relationships = {("SPDXRef-DOCUMENT", "DESCRIBES", PACKAGE)}
-    for identifier, name in (("SPDXRef-NativeBridge", "Module_99_AgentBridge"),
-                             ("SPDXRef-UiaProbe", "DmineUiaProbe")):
-        packages.append(_package(identifier, name, project["version"], license_id, "Repository LICENSE; native source"))
+    for identifier, path in NATIVE.items():
+        packages.append(_package(identifier, path.name, project["version"], license_id,
+                                 "Repository LICENSE; native source", checksum=checksums[identifier]))
         relationships.add((PACKAGE, "CONTAINS", identifier))
     pending = [(PACKAGE, Requirement(spec), "DEPENDS_ON") for spec in project["dependencies"]]
     pending += [(PACKAGE, Requirement(spec), "DEPENDS_ON") for group in project["optional-dependencies"].values()
@@ -140,9 +167,9 @@ def build(created):
              for source, relation, target in sorted(relationships)]
     identity = hashlib.sha256(json.dumps([packages, edges, extracted], sort_keys=True).encode()).hexdigest()
     return {"SPDXID": "SPDXRef-DOCUMENT", "spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0",
-            "name": f"3dmine-agent-{project['version']}-windows-python",
-            "documentNamespace": f"https://spdx.org/spdxdocs/3dmine-agent-{identity}",
-            "creationInfo": {"created": created, "creators": ["Tool: 3dmine-agent-generate-sbom"]},
+            "name": f"3dmine-mcp-{project['version']}-windows-python",
+            "documentNamespace": f"https://spdx.org/spdxdocs/3dmine-mcp-{identity}",
+            "creationInfo": {"created": created, "creators": ["Tool: 3dmine-mcp-generate-sbom"]},
             "comment": ("License inventory of the Windows/Python release dependency graph including build and test "
                         "extras. Vendor 3DMine, its licensed data, ODBC, the companion Py2.7 runtime, and "
                         "wheel-internal binary subcomponents are outside this source-distribution inventory."),
@@ -162,7 +189,7 @@ def main():
     if re.search(rb'"(?:NONE|NOASSERTION)"\s*[,\n]', encoded.replace(b'"downloadLocation": "NONE"', b"")):
         raise ValueError("unresolved package license")
     if args.check and existing != document:
-        raise ValueError("SBOM differs from the resolved local release dependency graph")
+        raise ValueError("SBOM differs from the source tree, native binaries or resolved release dependencies")
     if not args.check:
         DESTINATION.write_bytes(encoded)
     print(json.dumps({"spdx": "2.3", "packages": len(document["packages"]),

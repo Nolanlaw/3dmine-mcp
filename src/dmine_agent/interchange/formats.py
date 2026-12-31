@@ -1,101 +1,19 @@
 """Explicit text and vector profiles for geo-icd/v2."""
 
-import csv
-from io import StringIO
-import json
-from math import isfinite
-
-from pyproj import CRS
 from shapely import from_wkt, to_wkt
 from shapely.geometry import LineString, Point, Polygon
 
-from ..headless.crs_guard import check_point
-from . import _number, _require_keys, decode_json, json_bytes
+from ._common import decode_json, json_bytes
+from ._formats.tables import (BLOCK, DRILL, csv_text as _csv_text, read_csv as _read_csv,
+                              table_in as _table_in, tables_out as _tables_out, validate_tables)
 from .vectors import (read_dtm, read_dxf, read_mapgis, read_str, read_svg,
                       write_dtm, write_dxf, write_mapgis, write_str, write_svg)
 
 
+__all__ = ["BLOCK", "DRILL", "KINDS", "TARGETS", "read_payload", "validate_tables", "write_payload"]
+
 TARGETS = {"dmine", "surpac", "mapgis", "arcgis", "coreldraw", "wps"}
-DRILL = {"collar": ("hole_id", "x", "y", "z", "length"),
-         "survey": ("hole_id", "depth", "azimuth", "dip"),
-         "assay": ("hole_id", "from", "to", "assays"),
-         "geology": ("hole_id", "from", "to", "lithology")}
-BLOCK = ("id", "x", "y", "z", "dx", "dy", "dz", "assays")
 KINDS = {"point": "Point", "line": "LineString", "polygon": "Polygon", "mesh": "MultiPolygon"}
-
-
-def validate_tables(drill, blocks, reference, assay_units):
-    if drill and (drill.keys() != DRILL.keys() or any(type(rows) is not list for rows in drill.values())):
-        raise ValueError("require the four collar, survey, assay and geology tables")
-
-    def measurements(values):
-        if type(values) is not dict or any(k not in assay_units or not _number(v) or v < 0 or
-                                         assay_units[k]["role"] == "bulk_density" and v <= 0
-                                         for k, v in values.items()):
-            raise ValueError("measurement requires a finite value and declared assay or density unit")
-
-    for row in blocks:
-        _require_keys(row, BLOCK)
-        point = [row[k] for k in "xyz"]
-        if not all(map(_number, point)) or not all(_number(row[k]) and row[k] > 0 for k in ("dx", "dy", "dz")):
-            raise ValueError("blocks require valid centre coordinates and dimensions")
-        check_point(point, reference)
-        measurements(row["assays"])
-    if any(type(row["id"]) is not str or not row["id"] for row in blocks) or len(
-            {row["id"] for row in blocks}) != len(blocks):
-        raise ValueError("invalid or duplicate block identifier")
-
-    collars = {}
-    for row in drill.get("collar", []):
-        _require_keys(row, DRILL["collar"])
-        hole, length = row["hole_id"], row["length"]
-        point = [row[k] for k in "xyz"]
-        if (type(hole) is not str or not hole or hole in collars or
-                not _number(length) or length <= 0 or not all(map(_number, point))):
-            raise ValueError("invalid or duplicate drillhole collar")
-        check_point(point, reference)
-        collars[hole] = length
-    for name in ("survey", "assay", "geology"):
-        for row in drill.get(name, []):
-            _require_keys(row, DRILL[name])
-            hole = row["hole_id"]
-            if type(hole) is not str or hole not in collars:
-                raise ValueError("drillhole row has no matching collar")
-            if name == "survey":
-                if (not all(_number(row[k]) for k in ("depth", "azimuth", "dip")) or
-                        not (0 <= row["depth"] <= collars[hole] and 0 <= row["azimuth"] < 360
-                             and -90 <= row["dip"] <= 90)):
-                    raise ValueError("invalid drillhole survey station")
-            elif (not all(_number(row[k]) for k in ("from", "to")) or
-                  not 0 <= row["from"] < row["to"] <= collars[hole]):
-                raise ValueError("invalid drillhole interval")
-            elif name == "assay":
-                measurements(row["assays"])
-            elif type(row["lithology"]) is not str:
-                raise ValueError("invalid lithology")
-
-
-def _csv_text(rows):
-    stream = StringIO(newline="")
-    csv.writer(stream, lineterminator="\r\n").writerows(rows)
-    return stream.getvalue()
-
-
-def _read_csv(raw, encoding):
-    return list(csv.reader(StringIO(raw.decode(encoding, errors="strict"), newline=""), strict=True))
-
-
-def _table_out(rows, columns, encoding, units):
-    # UTF-8/GB18030 text cells are JSON scalars or objects. Formula-like strings remain quoted literals.
-    return _csv_text([columns, [units.get(key, "") for key in columns]] +
-                     [[json_bytes(row[key]).decode() for key in columns] for row in rows]).encode(encoding)
-
-
-def _table_in(raw, columns, encoding, units):
-    header, declarations, *rows = _read_csv(raw, encoding)
-    if header != list(columns) or declarations != [units.get(key, "") for key in columns]:
-        raise ValueError("table header and unit row must match the contract")
-    return [dict(zip(columns, (decode_json(cell.encode("utf-8")) for cell in row), strict=True)) for row in rows]
 
 
 def _geometry(feature):
@@ -158,20 +76,6 @@ def _validate_wkt(raw, encoding, features):
             raise ValueError("WKT disagrees with the decoded geometry")
 
 
-def _tables_out(doc, encoding, target):
-    units = doc["facets"]["units"]
-    metric = {axis: units["xy"] if axis in "xy" else units["z"] for axis in "xyz"}
-    unit_keys = metric | {"dx": units["xy"], "dy": units["xy"], "dz": units["z"],
-                          "depth": "metre", "length": "metre", "from": "metre", "to": "metre",
-                          "azimuth": "degree", "dip": "degree", "assays": "geo-icd/v2:assay_units"}
-    files = {f"{key}.csv": _table_out(rows, DRILL[key], encoding, unit_keys) for key, rows in doc["drillholes"].items()}
-    files["blocks.csv"] = _table_out(doc["blocks"], BLOCK, encoding, unit_keys)
-    if target == "surpac":
-        files["block-manifest.json"] = json_bytes({"columns": list(BLOCK), "units": unit_keys,
-                                                  "assay_units": doc["facets"]["assay_units"]})
-    return files, unit_keys
-
-
 def write_payload(doc, reference, target, encoding):
     if target not in TARGETS:
         raise ValueError("unknown exchange target")
@@ -185,6 +89,8 @@ def write_payload(doc, reference, target, encoding):
     if target in {"dmine", "wps"}:
         files["geometry.json"] = json_bytes(features)
     elif target == "arcgis":
+        from pyproj import CRS
+
         files["mine.geojson"] = json_bytes({"type": "FeatureCollection", "features": [
             {"type": "Feature", "id": x["id"], "properties": x["geology"], "geometry": _geometry(x)} for x in features]})
         files["mine.crs.wkt"] = CRS.from_epsg(reference.horizontal_crs_epsg).to_wkt().encode("utf-8")
@@ -219,6 +125,8 @@ def _read_geometry(files, target, encoding, labels, reference):
         if [[p[:2] for p in record] for record in coordinates] != compare:
             raise ValueError("SVG and DXF plan coordinates differ")
     elif target == "arcgis":
+        from pyproj import CRS
+
         crs = CRS.from_wkt(files["mine.crs.wkt"].decode("utf-8", errors="strict"))
         if crs != CRS.from_epsg(reference.horizontal_crs_epsg):
             raise ValueError("WKT spatial reference conflicts with EPSG")

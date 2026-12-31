@@ -88,23 +88,32 @@ class Py27Sandbox:
     route = Route.L2
 
     def __init__(self, shadow: Path, *, timeout=10, native=None):
+        if is_link(shadow):
+            raise ValueError("expected a physical shadow instance")
         self.shadow = shadow.resolve(strict=True)
-        if self.shadow.parent not in {LEGACY_SHADOW_CACHE, SHADOW_CACHE} or is_link(shadow):
+        if self.shadow.parent not in {LEGACY_SHADOW_CACHE, SHADOW_CACHE} or not self.shadow.is_dir():
             raise ValueError("expected a physical shadow instance")
         self.python_home = PY27_HOME
         self.binary = self.shadow / "bin/nt_x64"
         self.work = self.shadow / "work"
         self.python = self.python_home / "python.exe"
-        for path in (self.python_home, self.python, self.shadow / "bin", self.binary, self.work,
+        for path in (self.shadow / "bin", self.binary, self.work,
                      self.binary / "mine.pyd", self.binary / "mine_enum.py"):
             if is_link(path):
                 raise ValueError("sandbox paths must not traverse reparse points")
+            if not path.exists():
+                raise FileNotFoundError(path)
+        if is_link(self.python_home) or is_link(self.python):
+            raise ValueError("sandbox paths must not traverse reparse points")
+        self.available = self.python_home.is_dir() and self.python.is_file()
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("positive, finite sandbox timeout required")
         self.timeout = timeout
         self.native = native
 
     def _run(self, request):
+        if not self.available or is_link(self.python_home) or is_link(self.python) or not self.python.is_file():
+            raise Py27SandboxError(f"Py2.7 runtime is unavailable: {self.python}")
         # -c adds the current directory ahead of PYTHONPATH. Use the protected
         # binary directory as cwd, with scratch paths supplied in the environment.
         try:
@@ -162,8 +171,10 @@ class Py27Sandbox:
                 response = self.native.execute(Dispatch(request.operation_id, request.expected_generation, request.node_id,
                                                         Route.L1, "bridge.inventory@1",
                                                         {"ui_tree_revision": revision}, {}))
-                return response if response.get("blocked") else {"result": response["artifact"],
-                                                                 "ui_state": response["ui_state"]}
+                if response.get("blocked"):
+                    return response
+                return {"result": response["artifact"], **{key: response[key] for key in
+                        ("ui_state", "replayed", "live_ui_state") if key in response}}
             if revision is not None:
                 raise ValueError("standalone Py2.7 procedures do not accept a UI revision")
             return {"result": self._run(procedure)}

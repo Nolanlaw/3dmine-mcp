@@ -27,7 +27,7 @@
 Please report suspected security vulnerabilities privately to the repository maintainer via GitHub Security Advisories (or direct maintainer contact) rather than opening a public issue.
 
 Include:
-- Affected version (`1.2.0`), transport (`stdio` / `streamable-http` / `cli` / `sdk`), or native component (`Module_99_AgentBridge` / `DmineUiaProbe`)
+- Affected version (`1.3.0`), transport (`stdio` / `streamable-http` / `cli` / `sdk`), or native component (`Module_99_AgentBridge` / `DmineUiaProbe`)
 - Minimal reproduction steps using synthetic data only
 - Observed vs. expected security boundary behavior
 

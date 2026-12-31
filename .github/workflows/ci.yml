@@ -13,6 +13,8 @@ jobs:
   headless-verify:
     name: Headless & Packaging (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      PYTHONPATH: src
     defaults:
       run:
         shell: bash
@@ -23,10 +25,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -37,12 +39,13 @@ jobs:
 
       - name: Run vendor-independent headless unit suite
         run: |
-          python -m pytest -q \
+          python -B -m pytest -p no:cacheprovider -q \
             tests/test_headless.py \
             tests/test_wave3.py \
             tests/test_wave5_modeling.py \
             tests/test_wave5b_blasting_cad.py \
             tests/test_control_plane.py \
+            tests/test_workspace_files.py \
             -k "not real_ and not independent_top5_recall and not catalog_provenance and not shadow_physical and not typed_dag_execution and not profiles_sdk_and_code_mode and not data_observations_cannot_bind_control_ports and not incremental_assets_cache_saga_and_trace and not failed_plan_does_not_publish_pure_cache and not surpac_reference_ and not independent_native_receipt and not default_interception_and_draft_gate and not blasting_report_and_independent_reopen"
 
       - name: Verify protocol FSM, MCP surface budget, ledger, SBOM & manifests
@@ -53,9 +56,10 @@ jobs:
           from dmine_agent.protocol_fsm import verify
           from dmine_agent.surfaces import PROFILES, list_bytes
           fsm = verify()
+          assert (fsm['states'], fsm['transitions'], fsm['terminal_states']) == (130, 212, 7), fsm
           assert fsm['invariant_violations'] == 0 and fsm['eventual_settlement_under_weak_fairness'], fsm
           assert {k: len(v) for k, v in PROFILES.items()} == {'compact': 15, 'hybrid': 22, 'code_mode': 4}
-          assert list_bytes('hybrid') < 22000, list_bytes('hybrid')
+          assert list_bytes('hybrid') < 20000, list_bytes('hybrid')
           ledger = json.loads(Path('data/reachability-ledger.json').read_text(encoding='utf-8'))
           cmds = [r for r in ledger['commands'] if r['kind'] == 'command']
           assert len(cmds) == 753, len(cmds)
@@ -63,7 +67,10 @@ jobs:
           assert sbom['spdxVersion'] == 'SPDX-2.3'
           assert all(p.get('licenseConcluded') != 'NOASSERTION' for p in sbom['packages'])
           manifest = json.loads(Path('packaging/mcpb/manifest.json').read_text(encoding='utf-8'))
-          assert manifest['version'] == '1.2.0'
+          for key in ('SPDXRef-3dmine-agent', 'SPDXRef-NativeBridge', 'SPDXRef-UiaProbe'):
+              package = next(p for p in sbom['packages'] if p['SPDXID'] == key)
+              assert package['versionInfo'] == manifest['version']
+              assert package['checksums'][0]['algorithm'] == 'SHA256'
           print('ALL HEADLESS CONTRACT CHECKS PASSED:', fsm['states'], 'states,', len(cmds), 'commands, hybrid=', list_bytes('hybrid'), 'B')
           "
 
@@ -72,12 +79,46 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir dist .
           python -c "
           import json, tomllib
+          from email.parser import BytesParser
+          from zipfile import ZipFile
           from pathlib import Path
-          whls = list(Path('dist').glob('3dmine_agent-*.whl'))
+          whls = list(Path('dist').glob('3dmine_mcp-*.whl'))
           assert len(whls) == 1 and whls[0].stat().st_size > 10000
           ver = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version']
           manifest = json.loads(Path('packaging/mcpb/manifest.json').read_text(encoding='utf-8'))
-          assert manifest['version'] == ver, (manifest['version'], ver)
+          with ZipFile(whls[0]) as wheel:
+              metadata = next(name for name in wheel.namelist() if name.endswith('.dist-info/METADATA'))
+              wheel_version = BytesParser().parsebytes(wheel.read(metadata))['Version']
+          assert wheel_version == manifest['version'] == ver, (wheel_version, manifest['version'], ver)
           assert Path('packaging/skill/SKILL.md').is_file()
           print('BUILT WHEEL:', whls[0].name, whls[0].stat().st_size, 'MCPB manifest version:', ver)
           "
+
+      # The release host also runs the frozen catalog, installed vendor tree, ODBC and native archive checks.
+      - name: Run vendor-independent Phase 2 and Phase 4 regressions
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          python -B -m pytest -p no:cacheprovider -q \
+            tests/test_phase2_geostat.py tests/test_phase2_mesh_spatial.py \
+            tests/test_phase2_mcp_fts.py tests/test_phase2_runtime_sdk.py \
+            tests/test_phase4_a_infra.py tests/test_phase4_a_mcp.py \
+            tests/test_phase4_b_native.py tests/test_phase4_b_sdk.py \
+            tests/test_phase4_c_geometry.py tests/test_phase4_c_interchange.py \
+            tests/test_phase4_d_drillhole.py tests/test_phase4_d_geostat.py \
+            tests/test_phase4_w2_release.py \
+            --deselect=tests/test_phase2_runtime_sdk.py::test_inventory_full_tree_and_reparse_checks \
+            --deselect=tests/test_phase2_mcp_fts.py::test_discover_projections_stay_on_standard_library_path \
+            --deselect=tests/test_phase2_mcp_fts.py::test_fast_stdio_official_models \
+            --deselect=tests/test_phase2_mcp_fts.py::test_artifact_lru_byte_limit_and_session_isolation \
+            --deselect=tests/test_phase2_mcp_fts.py::test_catalog_recall_and_frozen_rank \
+            --deselect=tests/test_phase2_mcp_fts.py::test_lru_isolation_and_reader_reuse \
+            --deselect=tests/test_phase2_mcp_fts.py::test_fingerprint_releases_readers_without_touching_catalog \
+            --deselect=tests/test_phase2_mcp_fts.py::test_concurrent_readers_close_and_finalizer \
+            --deselect=tests/test_phase2_mcp_fts.py::test_hot_queries_versus_warm_uncached_fts \
+            --deselect=tests/test_phase4_a_infra.py::test_80_short_lived_readers_and_immediate_delete \
+            --deselect=tests/test_phase4_a_infra.py::test_same_stat_update_invalidates_all_three_hot_keys \
+            --deselect=tests/test_phase4_a_infra.py::test_catalog_rejects_links_and_reparse_points \
+            --deselect=tests/test_phase4_a_infra.py::test_readonly_catalog_hot_medians \
+            --deselect=tests/test_phase4_w2_release.py::test_local_sbom_and_mcpb \
+            --deselect=tests/test_phase4_w2_release.py::test_local_doctor

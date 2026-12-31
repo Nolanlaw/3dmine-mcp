@@ -1,45 +1,59 @@
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
 [project]
-name = "3dmine-agent"
-version = "1.2.0"
-description = "Verifiable 3DMine 2017.5 mining automation platform — 4-tier L0-L3 penetration, 753/753 commands, CaMeL IR, geo-icd/v2 & 134-task benchmark"
+name = "3dmine-mcp"
+version = "1.3.0"
+description = "Let AI assistants check drillholes, block models and meshes, and work with 3DMine"
 readme = "README.md"
-requires-python = ">=3.12"
-license = {text = "Apache-2.0"}
-keywords = ["3dmine", "mining-engineering", "geoscience", "geostatistics", "mcp", "mcp-server", "ai-agent", "cad-automation", "surpac", "mapgis"]
+requires-python = ">=3.12,<3.14"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE.md"]
+keywords = ["3dmine", "mining", "geology", "geostatistics", "drillhole", "mcp", "mcp-server", "ai-agent"]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
-    "Intended Audience :: Science/Research",
-    "Intended Audience :: Developers",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: Microsoft :: Windows",
-    "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
-    "Topic :: Scientific/Engineering :: GIS",
 ]
-dependencies = ["mcp>=1.28,<2", "jsonschema>=4", "numpy>=1.26", "scipy>=1.11", "shapely>=2", "pyproj>=3.6", "Pillow>=10"]
+dependencies = [
+    "mcp>=1.28,<2",
+    "anyio>=4",
+    "starlette>=0.37",
+    "uvicorn>=0.29",
+    "jsonschema>=4",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "shapely>=2",
+    "pyproj>=3.6",
+    "Pillow>=10",
+]
 
 [project.urls]
-Homepage = "https://github.com/Nolanlaw/3dmine-agent"
-Repository = "https://github.com/Nolanlaw/3dmine-agent"
-Issues = "https://github.com/Nolanlaw/3dmine-agent/issues"
-Changelog = "https://github.com/Nolanlaw/3dmine-agent/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/Nolanlaw/3dmine-mcp"
+Issues = "https://github.com/Nolanlaw/3dmine-mcp/issues"
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.8"]
 test = ["pytest>=8", "matplotlib>=3.8", "packaging>=24.2"]
 
 [project.scripts]
-dmine-cli = "dmine_agent.cli:main"
-dmine-mcp = "dmine_agent.mcp_server:main"
+3dmine-mcp = "dmine_mcp_app:main"
+dmine-mcp = "dmine_mcp_app:main"
+dmine-cli = "dmine_mcp_app:cli"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+# The wheel keeps the source layout in a private folder, so an installed copy
+# behaves exactly like a source checkout.
+[tool.hatch.build.targets.wheel]
+only-include = ["packaging/dmine_mcp_app"]
+sources = ["packaging"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src" = "dmine_mcp_app/app/src"
+"data" = "dmine_mcp_app/app/data"
+"native" = "dmine_mcp_app/app/native"
+"LICENSE" = "dmine_mcp_app/app/LICENSE"
+"NOTICE.md" = "dmine_mcp_app/app/NOTICE.md"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-

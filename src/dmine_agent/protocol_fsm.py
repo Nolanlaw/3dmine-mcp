@@ -54,40 +54,45 @@ def terminal(s):
 
 
 def verify():
+    def require(condition, message):
+        if not condition:
+            raise RuntimeError(message)
+
     initial = State()
     states = {initial}
     pending = deque([initial])
     predecessors = defaultdict(set)
     finals = set()
     edges = 0
+    outdegree = {}
     while pending:
         s = pending.popleft()
-        assert sum(p in {"DISPATCHING", "OUTCOME_UNKNOWN"} for p in s.phase) <= 1
-        assert sorted(r for r in s.receipt if r) == list(range(1, s.generation + 1))
+        require(sum(p in {"DISPATCHING", "OUTCOME_UNKNOWN"} for p in s.phase) <= 1, "multiple active writers")
+        require(sorted(r for r in s.receipt if r) == list(range(1, s.generation + 1)), "non-contiguous receipts")
         for phase, expected, receipt, slot in zip(s.phase, s.expected, s.receipt, s.slot):
-            assert not receipt or receipt == expected + 1
-            assert phase != "COMMITTED" or receipt
-            assert phase != "ABORTED" or not receipt
-            assert slot != "DIRTY" or phase == "OUTCOME_UNKNOWN"
-            assert phase != "OUTCOME_UNKNOWN" or slot in {"DIRTY", "EXITED"}
+            require(not receipt or receipt == expected + 1, "receipt generation mismatch")
+            require(phase != "COMMITTED" or receipt, "committed without a receipt")
+            require(phase != "ABORTED" or not receipt, "aborted with a receipt")
+            require(slot != "DIRTY" or phase == "OUTCOME_UNKNOWN", "dirty session has a known outcome")
+            require(phase != "OUTCOME_UNKNOWN" or slot in {"DIRTY", "EXITED"}, "unknown outcome in clean session")
         transitions = list(successors(s))
+        outdegree[s] = len({target for _, target in transitions})
         if terminal(s):
             finals.add(s)
-            assert not transitions
+            require(not transitions, "terminal state has successors")
         else:
-            assert transitions, f"nonterminal deadlock: {s}"
+            require(transitions, f"nonterminal deadlock: {s}")
         for action, target in transitions:
             edges += 1
-            assert target.generation - s.generation == (action == "Apply")
-            assert all(a == 0 or a == b for a, b in zip(s.receipt, target.receipt))
-            assert all(a != "DIRTY" or b != "CLEAN" for a, b in zip(s.slot, target.slot))
+            require(target.generation - s.generation == (action == "Apply"), "invalid generation change")
+            require(all(a == 0 or a == b for a, b in zip(s.receipt, target.receipt)), "receipt rewritten")
+            require(all(a != "DIRTY" or b != "CLEAN" for a, b in zip(s.slot, target.slot)), "reclaimed live session")
             predecessors[target].add(s)
             if target not in states:
                 states.add(target)
                 pending.append(target)
     # Remove terminal sinks backwards. If anything remains, a non-stuttering
     # execution can avoid settling some operation indefinitely.
-    outdegree = {s: len({t for _, t in successors(s)}) for s in states}
     settled = set(finals)
     pending = deque(finals)
     while pending:
@@ -96,7 +101,7 @@ def verify():
             if outdegree[source] == 0:
                 settled.add(source)
                 pending.append(source)
-    assert settled == states, "nonterminal cycle prevents eventual recovery"
+    require(settled == states, "nonterminal cycle prevents eventual recovery")
     return {"states": len(states), "transitions": edges, "terminal_states": len(finals),
             "invariant_violations": 0, "eventual_settlement_under_weak_fairness": True}
 
@@ -104,4 +109,3 @@ def verify():
 if __name__ == "__main__":
     import json
     print(json.dumps(verify(), sort_keys=True))
-

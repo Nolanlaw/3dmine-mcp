@@ -1,10 +1,12 @@
-# Contributing to 3DMine Agent
+# Contributing to 3DMine MCP
 
-Thank you for your interest in contributing to **3DMine Agent**! This project bridges formal software assurance with industrial 3D mining workflows — every contribution should preserve determinism, source-data safety, and verifiable engineering evidence.
+Thank you for your interest in contributing to **3DMine MCP**! This project bridges formal software assurance with industrial 3D mining workflows — every contribution should preserve determinism, source-data safety, and verifiable engineering evidence.
 
 ## Development Setup
 
-### Headless Development (Cross-Platform / No 3DMine License Required)
+### Headless Development (No 3DMine License Required)
+
+Windows with 64-bit Python 3.12 or newer. To try the package the way users get it, run `uv tool install --python 3.12 .` in this folder.
 
 ```bash
 python -m venv .venv

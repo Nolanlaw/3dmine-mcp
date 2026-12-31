@@ -1,8 +1,30 @@
 # Changelog
 
-All notable changes to **3DMine Agent** are documented in this file.
+All notable changes to **3DMine MCP** are documented in this file.
 
 The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+
+## 1.3.0 (2026-12-31)
+
+**中文**
+
+- 项目改名为 `3dmine-mcp`，旧链接会自动跳转。
+- 一条命令就能安装，不用下载源码或修改配置路径。运行 `3dmine-mcp` 会直接给出接入 Claude、Codex 等软件的命令。
+- 钻孔检查、克里金、网格修复、资源量核对等 16 项离线功能可以直接调用。
+- 默认读取“文档”文件夹。文件名可以带空格和括号，新放进去的文件马上能看到，OneDrive 文件夹也能用。
+- 缺少 Access 驱动时会说明装什么、在哪里下载。
+- 内部代码按功能拆分成小模块，补充了测试。
+- 重写中英文说明，配上效果图和常见问题。
+
+**English**
+
+- The project is now called `3dmine-mcp`. Old links redirect.
+- Installs with one command, without a source checkout or edited paths. Running `3dmine-mcp` prints how to connect Claude, Codex and other apps.
+- Sixteen offline functions, such as drill hole checks, kriging, mesh repair and resource checks, are now direct tools.
+- Reads the Documents folder by default. File names may contain spaces and brackets, new files are seen at once, and OneDrive folders work.
+- If the Access driver is missing, the error says what to install and where to get it.
+- The code is split into smaller modules, with more tests.
+- New READMEs in Chinese and English with pictures and troubleshooting.
 
 ## [1.2.0] - 2026-11-28
 
@@ -20,7 +42,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Expanded Qualification Benchmark (`3DMineBench v1.2`)**:
   - Extended `3DMineBench` from 127 to **134** scored cases (`M01–M04` modeling, `B01–B03` blasting sign-off gate), achieving **134 / 134 (100.00%, Wilson 95% CI `[97.21%, 100.00%]`)** in `135.265 s` with linked GMP **IQ / OQ / PQ** seals and **139 / 139** passing pytest tests.
 - **Repository & Distribution Polish**:
-  - Added synthetic 4-panel showcase (`docs/assets/v1.2-showcase.png`), Keep-a-Changelog release notes, `CONTRIBUTING.md`, `NOTICE.md`, GitHub Actions headless CI, and `.mcpb` / wheel / SPDX 2.3 SBOM release artifacts.
+  - Added Keep-a-Changelog release notes, `CONTRIBUTING.md`, `NOTICE.md`, GitHub Actions headless CI, and `.mcpb` / wheel / SPDX 2.3 SBOM release artifacts.
 
 ### Changed
 - Updated `SECURITY.md` to accurately reflect the v1.2.0 L0–L3 native runtime, capability boundaries, and blasting sign-off controls.

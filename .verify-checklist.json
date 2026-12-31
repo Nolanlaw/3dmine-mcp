@@ -14,9 +14,10 @@
         "src/dmine_agent/executors/native_workspace.py",
         "src/dmine_agent/digital_twin.py",
         "src/dmine_agent/camel_ir.py",
-        "src/dmine_agent/sdk.py"
+        "src/dmine_agent/sdk.py",
+        "tests/test_wave2_native.py"
       ],
-      "command": "cmd /d /c \"native\\Module_99_AgentBridge\\build.cmd && native\\DmineUiaProbe\\build.cmd && py -3.12 -m pytest -q tests/test_wave2_native.py\"",
+      "command": "cmd /d /c \"native\\Module_99_AgentBridge\\build.cmd && native\\DmineUiaProbe\\build.cmd && .venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_wave2_native.py\"",
       "timeoutSec": 240,
       "incidentOrigin": "Native tests cover captured pixels, BCG controls and durable artifact replay after connection loss. A replayed committed artifact can lack a live UI state."
     },
@@ -36,7 +37,7 @@
         "scripts/run_wave4_topics.py",
         "data/reachability-ledger.json"
       ],
-      "command": "cmd /d /c \"native\\Module_99_AgentBridge\\build.cmd && native\\DmineUiaProbe\\build.cmd && py -3.12 -m pytest -q tests/test_wave4_e2e.py tests/test_transports.py\"",
+      "command": "cmd /d /c \"native\\Module_99_AgentBridge\\build.cmd && native\\DmineUiaProbe\\build.cmd && .venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_wave4_e2e.py tests/test_transports.py\"",
       "timeoutSec": 360,
       "incidentOrigin": "A CUI listing is not executable authorization. A modal receipt must preserve the observed HWND, process and one-use revision."
     },
@@ -53,7 +54,7 @@
         "scripts/run_wave5_modeling.py",
         "tests/test_wave5_modeling.py"
       ],
-      "command": "cmd /d /c \".venv\\Scripts\\python.exe scripts/run_wave5_modeling.py && .venv\\Scripts\\python.exe -m pytest -q tests/test_wave5_modeling.py\"",
+      "command": "cmd /d /c \".venv\\Scripts\\python.exe -B scripts/run_wave5_modeling.py && .venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_wave5_modeling.py\"",
       "timeoutSec": 360,
       "incidentOrigin": "Check STR checksums and reciprocal DTM edges, fence vendor viewport selection, and reopen each fresh modeling export in a new process."
     },
@@ -69,9 +70,146 @@
         "tests/test_wave5b_blasting_cad.py",
         "benchmarks/suites/wave5b_blasting_cad.json"
       ],
-      "command": "cmd /d /c \".venv\\Scripts\\python.exe scripts/run_wave5b_blasting_cad.py && .venv\\Scripts\\python.exe -m pytest -q tests/test_wave5b_blasting_cad.py\"",
-      "timeoutSec": 900,
+      "command": "cmd /d /c \".venv\\Scripts\\python.exe -B scripts/run_wave5b_blasting_cad.py && .venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_wave5b_blasting_cad.py\"",
+      "timeoutSec": 600,
       "incidentOrigin": "The 37 blasting CAD commands stay POLICY_RESTRICTED_DISCOVERY_ONLY by default and only run under native.blasting_cad@1 with draft_for_human_signoff=True, stamped DRAFT_PENDING_LICENSED_ENGINEER_SIGN_OFF."
+    },
+    {
+      "id": "dmine-p0-control-plane-and-fsm",
+      "title": "Verify optimized protocol invariants, workspace snapshots and control-plane regressions",
+      "severity": "high",
+      "surface": "control-plane",
+      "triggers": [
+        "src/dmine_agent/baseline.py",
+        "src/dmine_agent/camel_ir.py",
+        "src/dmine_agent/cas.py",
+        "src/dmine_agent/catalog_fts.py",
+        "src/dmine_agent/cli.py",
+        "src/dmine_agent/ledger.py",
+        "src/dmine_agent/mcp_server.py",
+        "src/dmine_agent/protocol_fsm.py",
+        "src/dmine_agent/sdk.py",
+        "src/dmine_agent/surfaces.py",
+        "src/dmine_agent/executors/native_workspace.py",
+        "src/dmine_agent/executors/py27_sandbox.py",
+        "scripts/run_wave2_topics.py",
+        "scripts/run_wave4_reserves.py",
+        "src/dmine_agent/_infra/**",
+        "src/dmine_agent/_mcp/**",
+        "src/dmine_agent/_catalog/**",
+        "src/dmine_agent/_sdk/**",
+        "src/dmine_agent/_camel/**",
+        "src/dmine_agent/executors/_native/**",
+        "src/dmine_agent/executors/_workflows/**",
+        "src/dmine_agent/shadow_launcher.py"
+      ],
+      "command": ".venv\\Scripts\\python.exe -B -O -c \"from dmine_agent.protocol_fsm import verify; r=verify(); exec('''if not (r['states']==130 and r['transitions']==212 and r['terminal_states']==7 and r['invariant_violations']==0 and r['eventual_settlement_under_weak_fairness']): raise SystemExit(1)''')\" && .venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_p0_control_plane_regression.py",
+      "timeoutSec": 120,
+      "incidentOrigin": "Python -O removes assert statements. The paired pytest suite checks the optimized state counts and injects a commit without a receipt."
+    },
+    {
+      "id": "dmine-p0-mining-oracles-and-formats",
+      "title": "Verify mining calculations, geometry, formats, CRS and all 90 audit oracles",
+      "severity": "high",
+      "surface": "headless",
+      "triggers": [
+        "src/dmine_agent/headless/**",
+        "src/dmine_agent/interchange/**"
+      ],
+      "command": ".venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_p0_geostat_drillhole_regression.py tests/test_p0_geometry_modeling_regression.py tests/test_p0_formats_crs_regression.py tests/test_audit_90_oracles.py",
+      "timeoutSec": 120,
+      "incidentOrigin": "The empty MDB oracle must reach the drillhole reader and block the plan when the collar table is empty."
+    },
+    {
+      "id": "dmine-phase2-phase4-infra-mcp-sdk",
+      "title": "Verify catalog readers, protocol limits, native receipts and SDK recovery",
+      "severity": "high",
+      "surface": "control-plane",
+      "triggers": [
+        ".github/workflows/ci.yml",
+        "src/dmine_agent/_infra/**",
+        "src/dmine_agent/_mcp/**",
+        "src/dmine_agent/_catalog/**",
+        "src/dmine_agent/_sdk/**",
+        "src/dmine_agent/_camel/**",
+        "src/dmine_agent/executors/_native/**",
+        "src/dmine_agent/executors/_workflows/**",
+        "src/dmine_agent/executors/**",
+        "src/dmine_agent/qa/**",
+        "src/dmine_agent/shadow_launcher.py",
+        "src/dmine_agent/sdk.py",
+        "src/dmine_agent/baseline.py",
+        "src/dmine_agent/camel_ir.py",
+        "src/dmine_agent/ledger.py",
+        "src/dmine_agent/cas.py",
+        "src/dmine_agent/cli.py",
+        "src/dmine_agent/catalog_fts.py",
+        "src/dmine_agent/mcp_server.py",
+        "src/dmine_agent/surfaces.py",
+        "src/dmine_agent/command_registry.py",
+        "src/dmine_agent/protocol_fsm.py",
+        "tests/test_phase2_mcp_fts.py",
+        "tests/test_phase2_runtime_sdk.py",
+        "tests/test_phase4_a_infra.py",
+        "tests/test_phase4_a_mcp.py",
+        "tests/test_phase4_b_native.py",
+        "tests/test_phase4_b_sdk.py"
+      ],
+      "command": ".venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_phase2_mcp_fts.py tests/test_phase2_runtime_sdk.py tests/test_phase4_a_infra.py tests/test_phase4_a_mcp.py tests/test_phase4_b_native.py tests/test_phase4_b_sdk.py",
+      "timeoutSec": 360,
+      "incidentOrigin": "Private package changes must run the same reader, validation, dispatch and cache regressions as the public entry points."
+    },
+    {
+      "id": "dmine-phase2-phase4-geometry-geostat",
+      "title": "Verify geometry, interchange, geostatistics and drillholes",
+      "severity": "high",
+      "surface": "headless",
+      "triggers": [
+        ".github/workflows/ci.yml",
+        "src/dmine_agent/headless/**",
+        "src/dmine_agent/headless/_mesh/**",
+        "src/dmine_agent/headless/_spatial/**",
+        "src/dmine_agent/headless/_topics/**",
+        "src/dmine_agent/headless/_blocks/**",
+        "src/dmine_agent/headless/_geostat/**",
+        "src/dmine_agent/headless/_drillhole/**",
+        "src/dmine_agent/interchange/**",
+        "src/dmine_agent/interchange/_formats/**",
+        "tests/test_phase2_geostat.py",
+        "tests/test_phase2_mesh_spatial.py",
+        "tests/test_phase4_c_geometry.py",
+        "tests/test_phase4_c_interchange.py",
+        "tests/test_phase4_d_drillhole.py",
+        "tests/test_phase4_d_geostat.py"
+      ],
+      "command": ".venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_phase2_geostat.py tests/test_phase2_mesh_spatial.py tests/test_phase4_c_geometry.py tests/test_phase4_c_interchange.py tests/test_phase4_d_drillhole.py tests/test_phase4_d_geostat.py",
+      "timeoutSec": 360,
+      "incidentOrigin": "Cover numerical kernels, import direction, invalid drillhole intervals and byte-level interchange at their implementation paths."
+    },
+    {
+      "id": "dmine-phase4-w2-release",
+      "title": "Verify Doctor evidence, optimized FSM, release digests and package contents",
+      "severity": "high",
+      "surface": "packaging",
+      "triggers": [
+        "src/dmine_agent/**",
+        "src/dmine_agent/shadow_launcher.py",
+        "src/dmine_agent/qa/**",
+        "native/**",
+        "packaging/**",
+        "data/**",
+        "pyproject.toml",
+        "scripts/dmine_doctor.py",
+        "benchmarks/run_dmine_bench.py",
+        ".verify-checklist.json",
+        ".github/workflows/ci.yml",
+        "tests/test_phase4_w2_release.py",
+        "tests/test_wave2_native.py",
+        "tests/test_wave3.py"
+      ],
+      "command": ".venv\\Scripts\\python.exe -B -m pytest -p no:cacheprovider -q tests/test_phase4_w2_release.py tests/test_wave2_native.py tests/test_wave3.py",
+      "timeoutSec": 360,
+      "incidentOrigin": "Check P0-02 and P0-03 against the actual built archives. Fail on stale content or a bypassed optimized check. Preserve prior qualification on failure."
     }
   ]
 }

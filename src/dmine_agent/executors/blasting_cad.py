@@ -10,23 +10,17 @@ export fresh CAD geometry and a 300-DPI viewport PNG, and read the export back
 through an independent VisualMine process with exact zero-metre drift.
 """
 
-from contextlib import contextmanager
-import hashlib
-import json
 from pathlib import Path
-import shutil
 from uuid import uuid4
 
 import numpy as np
 
-from ..baseline import PROJECT, WAVE5, is_link, sha256
+from ..baseline import WAVE5, is_link, sha256
 from ..camel_ir import BLASTING_CAD
 from ..command_registry import ENGINEERING_SIGNOFF, RESTRICTED, SIGNOFF_DRAFT_STATUS
-from ..interchange import json_bytes
-from ..ledger import file_lock
 from ..qa.visual_diff import export_viewport
 from ..shadow_launcher import prepare_shadow
-from .workflow_runtime import WorkflowRuntime, write
+from ._workflows.base import Workflow, artifact_record, phase as _phase
 
 BLASTING = WAVE5 / "blasting"
 
@@ -45,31 +39,6 @@ VARIANTS = {
                  ("design_ref", "pit_ref"), ("plan_ref",)),
 }
 BUTTON_PREFERENCES = ("取消", "Cancel", "关闭", "退出", "Close", "确定")
-
-
-def artifact_record(path):
-    return {"path": path.relative_to(PROJECT).as_posix(), "sha256": sha256(path), "bytes": path.stat().st_size}
-
-
-@contextmanager
-def _phase(shadow, raw, tag, pids):
-    from ..sdk import Workspace
-
-    with Workspace.native(raw, shadow=shadow) as workspace:
-        run = WorkflowRuntime(workspace, raw, tag)
-        run.inspect()
-        if run.slot.pid in pids:
-            raise ValueError("native readback requires a newly launched process")
-        pids.append(run.slot.pid)
-        active = run.slot.desktop.input_desktop_name()
-        run.record({"pid": run.slot.pid, "desktop": run.slot.desktop.name, "tag": tag})
-        try:
-            yield run
-        except BaseException:
-            raise
-        finally:
-            if run.slot.desktop is not None and run.slot.desktop.input_desktop_name() != active:
-                raise RuntimeError("blasting workflow could not verify the input desktop")
 
 
 def _denied(run, operation, inputs):
@@ -233,7 +202,7 @@ def _run_variant(shadow, raw, pids, variant, files):
 def run_workflow(request, workspace):
     """Stage the official demo copies and publish only after independent readback."""
     operation = request.operation
-    if operation not in BLASTING_CAD or request.inputs.keys() > set(BLASTING_CAD[operation]):
+    if operation not in BLASTING_CAD or not request.inputs.keys() <= BLASTING_CAD[operation].keys():
         raise ValueError("unknown blasting operation or inputs")
     variant = request.inputs.get("variant")
     if variant not in VARIANTS or not isinstance(request.inputs.get("design_ref"), Path):
@@ -242,47 +211,13 @@ def run_workflow(request, workspace):
     for port, source in sources.items():
         if is_link(source) or not source.is_file():
             raise ValueError(f"{port} must be a physical demo copy")
-    scope = [workspace, request.operation_id, request.node_id]
-    key = hashlib.sha256(json_bytes(scope)).hexdigest()[:24]
-    raw = BLASTING / key
-    done = raw / "result.json"
     inputs = {"operation": operation, "variant": variant, "asset_generation": request.expected_generation,
               "sources": {port: {"sha256": sha256(source), "bytes": source.stat().st_size}
                           for port, source in sorted(sources.items())}}
-    with file_lock(BLASTING / f"{key}.lock"):
-        if raw.exists():
-            if not done.is_file() or is_link(done):
-                return {"blocked": True, "code": "BLASTING_NOT_VERIFIED", "evidence": raw.relative_to(PROJECT).as_posix()}
-            result = json.loads(done.read_bytes())
-            if result["inputs"] != inputs:
-                raise ValueError("blasting operation ID is already associated with another source")
-            for artifact in result["artifacts"]:
-                path = PROJECT / artifact["path"]
-                if path.parent != raw or is_link(path) or artifact_record(path) != artifact:
-                    raise ValueError("native blasting artifact changed since verification")
-            return {"receipt": result}
-        raw.mkdir(parents=True)
-        staged = {}
-        names = {"design_ref": "design", "unit_ref": "unit", "plan_ref": "plan",
-                 "tunnel_ref": "tunnel", "orebody_ref": "orebody", "pit_ref": "pit"}
-        for port, source in sorted(sources.items()):
-            leaf = f"{names[port]}{source.suffix.lower()}"
-            target = raw / leaf
-            shutil.copyfile(source, target)
-            if sha256(target) != inputs["sources"][port]["sha256"]:
-                raise ValueError("registered source changed while making its blasting work copy")
-            staged[port] = target
-        from ..sdk import NATIVE_BRIDGE
+    copies = {port: (source, port.removesuffix("_ref") + source.suffix.lower(), inputs["sources"][port]["sha256"])
+              for port, source in sorted(sources.items())}
 
-        shadow = Path(prepare_shadow(instance=f"blast-{key}", bridge=NATIVE_BRIDGE, enable_py27=True,
-                                     graphics_device=0)["path"])
-        pids = []
-        try:
-            result = _run_variant(shadow, raw, pids, variant, staged)
-            result = {"inputs": inputs, **result}
-        except (OSError, RuntimeError, ValueError) as exc:
-            failure = raw / "failure.json"
-            write(failure, {"inputs": inputs, "pid_history": pids, "type": type(exc).__name__, "error": str(exc)})
-            return {"blocked": True, "code": "BLASTING_NOT_VERIFIED", "evidence": failure.relative_to(PROJECT).as_posix()}
-        write(done, result)
-        return {"receipt": result}
+    def recipe(shadow, raw, staged, pids):
+        return _run_variant(shadow, raw, pids, variant, staged)
+
+    return Workflow(BLASTING, "blasting", "blast", prepare_shadow).run(request, workspace, inputs, copies, recipe)

@@ -85,7 +85,7 @@ class TraceBuffer:
         with self._lock:
             spans = deepcopy([span for trace in self._traces for span in trace])
         return {"resourceSpans": [{
-            "resource": {"attributes": [_attribute("service.name", "3dmine-agent")]},
+            "resource": {"attributes": [_attribute("service.name", "3dmine-mcp")]},
             "scopeSpans": [{"scope": {"name": "dmine_agent"}, "spans": spans}],
         }]}
 

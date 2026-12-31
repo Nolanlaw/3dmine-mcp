@@ -1,0 +1,554 @@
+{
+  "files": {
+    "LICENSE": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "size": 11358
+    },
+    "NOTICE.md": {
+      "sha256": "ed1bee4eedbdf69883b4c339e47227fb2a7e42a8b4b2316c184c2a7886921b37",
+      "size": 1944
+    },
+    "SKILL.md": {
+      "sha256": "a96877c017ebbf4a157a4f39baa2f6f00b1723caa2c4ad69d1a32b72371f7eca",
+      "size": 3025
+    },
+    "data/dmine-baseline-2017.5.json": {
+      "sha256": "96359641a8e491b60ee5618c46e7e1e751ec5247c0cf4bfabc7f8cda644c638f",
+      "size": 561577
+    },
+    "data/reachability-ledger.json": {
+      "sha256": "8d04b97978b54efaf4bcac5e5293453c4c776bf2cc99215c73a7903e2ea491e0",
+      "size": 742777
+    },
+    "launch.py": {
+      "sha256": "556f6ae10e652d718e2e7ba216b2fa2f2b50b8bebf49dd9432eedfe542d9523f",
+      "size": 243
+    },
+    "manifest.json": {
+      "sha256": "b6d09d188d639a9f7872f8a55a33000e8c5eeade6c2ce6610658beee9ffc11f5",
+      "size": 1410
+    },
+    "native/DmineUiaProbe/build/DmineUiaProbe.exe": {
+      "sha256": "e56a7b12980cbacc541b1a3dc417a6c356d5543e2ad4df3867668effb2aaaba9",
+      "size": 32768
+    },
+    "native/Module_99_AgentBridge/build/Module_99_AgentBridge.dll": {
+      "sha256": "b894385b775e01e620b425dba230006068cea7f1dec19e95cad004bf863986fe",
+      "size": 241664
+    },
+    "native/Module_99_AgentBridge/build/commands.inc": {
+      "sha256": "c5fcedd22c0b6768ac7aebe8f7dd9099070276c98acabaa2ec862999a5777f06",
+      "size": 63143
+    },
+    "packaging/sbom.spdx.json": {
+      "sha256": "719684a91c00a4c019af26adc427d4158d9c7c15478363f01a7d52eec0b06729",
+      "size": 110269
+    },
+    "src/dmine_agent/__init__.py": {
+      "sha256": "ac9991eded5be04e2ae409882c3ff8f6a257075611dedaedd07265a8ff9125e4",
+      "size": 63
+    },
+    "src/dmine_agent/_camel/__init__.py": {
+      "sha256": "7048b19e9a85b226d058cb52b5925cb9df1d620621d68424507689366895fab0",
+      "size": 60
+    },
+    "src/dmine_agent/_camel/compiler.py": {
+      "sha256": "b9b885607e71eaeac55ad2f0f1d95d179128120fd7545db5524b39f1369fe56f",
+      "size": 9123
+    },
+    "src/dmine_agent/_camel/contracts.py": {
+      "sha256": "7b6808197a09c7814dc3a4201678ce34b621b4959c50f4c37f0541e41d95b57a",
+      "size": 6779
+    },
+    "src/dmine_agent/_camel/ui.py": {
+      "sha256": "21a2bc0c06851be0e5cd56ff228b2fe820747b8a066853ed7d410d91f8f33c6f",
+      "size": 2600
+    },
+    "src/dmine_agent/_catalog/__init__.py": {
+      "sha256": "3e305eb645e8dd27a0d3fe85acf36fe48bf7815b62bf3e2ce80f6da484fa09e2",
+      "size": 42
+    },
+    "src/dmine_agent/_catalog/pool.py": {
+      "sha256": "f451435bbb44099fce7ee64837fee3b939db7339002bf7c59e6bf1e1d8bfb705",
+      "size": 4157
+    },
+    "src/dmine_agent/_infra/__init__.py": {
+      "sha256": "4521a585e0666158e716a1bcd7e91f1ff24258febc3863fe9127e8011c899817",
+      "size": 72
+    },
+    "src/dmine_agent/_infra/atomic.py": {
+      "sha256": "0b6b2022a932b25aadc9c4b13dbed28e28bb3a29a9a740409a37e2b18f170deb",
+      "size": 2862
+    },
+    "src/dmine_agent/_infra/files.py": {
+      "sha256": "bded75fac4b70b6aee1637399bd02cec7a5f6b9a56deb2f54885d027266c7e94",
+      "size": 2630
+    },
+    "src/dmine_agent/_infra/locks.py": {
+      "sha256": "c9917791414bea29762a0e0fe50c38ae3902f7166f22ac60bf1a2ffd8561abfc",
+      "size": 2212
+    },
+    "src/dmine_agent/_infra/paths.py": {
+      "sha256": "b6de05b2757afd9976ac40253d784b1152da05c7a3613de4b374a69ccd0f5555",
+      "size": 872
+    },
+    "src/dmine_agent/_mcp/__init__.py": {
+      "sha256": "2acdf9bfd04f84440d15d08d9dffb371140c7fc5569de19664caf7442ff721e2",
+      "size": 65
+    },
+    "src/dmine_agent/_mcp/errors.py": {
+      "sha256": "051b3b9979bcd12fc6f5f84a0da10374f4167d81060c9bf2bc8ee4f850a75d1e",
+      "size": 1872
+    },
+    "src/dmine_agent/_mcp/handlers.py": {
+      "sha256": "9a9ab84eb38918626fd6a01a5019cbc4e0456dff15eb379a03a07eca33d43c39",
+      "size": 5824
+    },
+    "src/dmine_agent/_mcp/http.py": {
+      "sha256": "77c3daf46b795861d1c9045df13732cf6480808fe3dd6982bb38ba5b4d16d073",
+      "size": 6890
+    },
+    "src/dmine_agent/_mcp/limits.py": {
+      "sha256": "b2d0ffac0bf45006f9860dbb7fd180eaae7716910d6bfe5a1ca8a0041b6d179f",
+      "size": 894
+    },
+    "src/dmine_agent/_mcp/projection.py": {
+      "sha256": "496b2993f2247923972c79bfddc413d511f0b2011fa534555fb7121fbf1dd157",
+      "size": 4490
+    },
+    "src/dmine_agent/_mcp/registry.py": {
+      "sha256": "24fda26ee0173062094465a29dbae1bf81ba5f6e420d665d25c6476172ed804f",
+      "size": 5272
+    },
+    "src/dmine_agent/_mcp/schemas.py": {
+      "sha256": "89a810646b73f46beb3f149179cab6641789aa63d34950e664c7b3db722d62ae",
+      "size": 6724
+    },
+    "src/dmine_agent/_mcp/service.py": {
+      "sha256": "7e47a9e763d5b00ee2de7bf4b7bc85861f12330fbe05d6eeee3935e9d48b8057",
+      "size": 2135
+    },
+    "src/dmine_agent/_mcp/tools.py": {
+      "sha256": "6c4df68603c1c9ad06b039fc751a9effc1bacdbb3b7b4cda3e0f7816bdf1372a",
+      "size": 2746
+    },
+    "src/dmine_agent/_mcp/validators.py": {
+      "sha256": "a8058a346eb757a9bbcf33f403d57d41e32550dde671b460377e0f2d670a08cf",
+      "size": 6126
+    },
+    "src/dmine_agent/_sdk/__init__.py": {
+      "sha256": "20d5e58c6469dfeba6bdfa87f4d692b5325cad99f2468acdd32449c45fb7bcf2",
+      "size": 231
+    },
+    "src/dmine_agent/_sdk/cache.py": {
+      "sha256": "0de9d473ebebe80161b0f0327fc30bd926c35aa817b7e1e65d1414f890db84da",
+      "size": 6034
+    },
+    "src/dmine_agent/_sdk/client.py": {
+      "sha256": "63f960699a74e20639dc60547313f31462d7804efac137c2bbceb7ba23c08de8",
+      "size": 1920
+    },
+    "src/dmine_agent/_sdk/dag.py": {
+      "sha256": "1a667b26c7cb267fe1e0dea904470d96e481381dd25a87fe219256a2149d50c8",
+      "size": 14158
+    },
+    "src/dmine_agent/_sdk/headless.py": {
+      "sha256": "c1015d5d2bcd12afa5f227bda817a354353fd1422bd264a16595b54df365399d",
+      "size": 4289
+    },
+    "src/dmine_agent/_sdk/operations.py": {
+      "sha256": "d7cc2c6ae2c21d47bf9839c24bd238154ce695bce1fd4ae19ebf56b2c0e622ba",
+      "size": 7201
+    },
+    "src/dmine_agent/_sdk/workspace.py": {
+      "sha256": "81c8fb212220d10a7cde731cdd7d5601caa917b44a0fe96f53b89a92a7efad95",
+      "size": 11378
+    },
+    "src/dmine_agent/baseline.py": {
+      "sha256": "4ac13600fe565051e7c20377ad41a80e2511876f8136eefb0498cbde7c3e4407",
+      "size": 2863
+    },
+    "src/dmine_agent/camel_ir.py": {
+      "sha256": "b335eee8ab1f2c093167a30f2a604918cfcbf5b61273286f1e2f1ef9ca2ebadd",
+      "size": 845
+    },
+    "src/dmine_agent/cas.py": {
+      "sha256": "fa710902f696e994821eb8b5c69179604a6075d9644397303781305d12f06945",
+      "size": 1870
+    },
+    "src/dmine_agent/catalog_fts.py": {
+      "sha256": "302fabf8d479b2a1f0706da505c04e0e1268b53074ca80b43dd3ed8ca400508f",
+      "size": 15985
+    },
+    "src/dmine_agent/cli.py": {
+      "sha256": "2ecab04f5d505344e5f3342d57d3062b531cf0343415e0ff64071e8ba28bf16f",
+      "size": 3773
+    },
+    "src/dmine_agent/command_registry.py": {
+      "sha256": "f2ad0154e82ee891d3e34803efbb2948afde59fcf3013e253efbb4a9ada8b4ec",
+      "size": 2937
+    },
+    "src/dmine_agent/digital_twin.py": {
+      "sha256": "f09cf3772d4fae76b043735007dcaef08d93d9782db0665c78b09190bb40976e",
+      "size": 7035
+    },
+    "src/dmine_agent/executors/__init__.py": {
+      "sha256": "201b1dd92025f72033489a68b5e9edd89cbdd61df03ec0a4a16070f29a005275",
+      "size": 273
+    },
+    "src/dmine_agent/executors/_native/__init__.py": {
+      "sha256": "6812279166f32f3cc5b19a86944bb0577c3b690e0947265e0bbc65b60f71473c",
+      "size": 132
+    },
+    "src/dmine_agent/executors/_native/pipe_runner.py": {
+      "sha256": "19164a09c9f8acc6a0554e0633e2a9ba02d4e8df23e55a4d5f1f5173e19c828d",
+      "size": 15387
+    },
+    "src/dmine_agent/executors/_native/pool.py": {
+      "sha256": "18be0bb384ab3f5a279ebef23c10d873d12476b1ad54b9b690099d077fb2504a",
+      "size": 5176
+    },
+    "src/dmine_agent/executors/_native/receipts.py": {
+      "sha256": "87cbdf9a6868660500eb4047d637942be5607b012d913a80e652b5cec23cff9f",
+      "size": 8221
+    },
+    "src/dmine_agent/executors/_native/reserve_abi.py": {
+      "sha256": "d56638c07e30c97ad12e2556f6f3cb10312e02a5d5038f086bc8f4c053030a54",
+      "size": 3638
+    },
+    "src/dmine_agent/executors/_native/uia.py": {
+      "sha256": "ad90aeda0a39293fcb9bbf971e5dce850844ff4b944780d43544b1b9ce879d3b",
+      "size": 9892
+    },
+    "src/dmine_agent/executors/_workflows/__init__.py": {
+      "sha256": "e53021eeb2615dcd63823c4c73315416b0b1f1dd147390f2500d03092c5347e1",
+      "size": 66
+    },
+    "src/dmine_agent/executors/_workflows/base.py": {
+      "sha256": "3134ad5327ef23666f13f4a658ac108bf61b68642d15873fb861c0492b31814d",
+      "size": 4543
+    },
+    "src/dmine_agent/executors/blasting_cad.py": {
+      "sha256": "cdca0d5604347c03fdc10867d058222c73083eec9f8f920f036d19f1b7e40f3f",
+      "size": 11563
+    },
+    "src/dmine_agent/executors/modeling.py": {
+      "sha256": "d788551db239504139003e1dee564637b45317eb51340e55ae5b261de372c935",
+      "size": 9397
+    },
+    "src/dmine_agent/executors/native_pipe_client.py": {
+      "sha256": "d1eb880907cdd9f8ef4ca6821460065b71e33079b9f805a45b4eede5a4e5bf3f",
+      "size": 6596
+    },
+    "src/dmine_agent/executors/native_workspace.py": {
+      "sha256": "300e52bedc7b87b012c7696fff09d92f7f8bb79590b8f36a83308ff23b0f1c7c",
+      "size": 2534
+    },
+    "src/dmine_agent/executors/ports.py": {
+      "sha256": "86617588f5ab99ade6f55f8f22a424828b3fe961a220e5684098426a817667b8",
+      "size": 888
+    },
+    "src/dmine_agent/executors/private_desktop.py": {
+      "sha256": "1e8957a7e0070726acc117c9926a55b377d1425bbe083b233b5cdeb5b46f1646",
+      "size": 12153
+    },
+    "src/dmine_agent/executors/py27_sandbox.py": {
+      "sha256": "3351148194245a22df23b030fa27d4599b55054770d470a0b3f3ed89685ebd0b",
+      "size": 9022
+    },
+    "src/dmine_agent/executors/workflow_runtime.py": {
+      "sha256": "54c22e361dfa67cfa82cd45871b40950e60afa750b889c963fb739faead90a57",
+      "size": 12494
+    },
+    "src/dmine_agent/headless/__init__.py": {
+      "sha256": "087586a9c614e8b0224a7082b3605678837428ca216080ab01afdba204184e85",
+      "size": 35
+    },
+    "src/dmine_agent/headless/_blocks/__init__.py": {
+      "sha256": "350135fbf60c08a7a9ff78146301f88ea2e03727b87025fde7193b011a7c4255",
+      "size": 55
+    },
+    "src/dmine_agent/headless/_blocks/dialect.py": {
+      "sha256": "9eaf78d240e6ff65d220dafd95a1bbc588915ee7ae0ee325c4ea7caa3efa614d",
+      "size": 4576
+    },
+    "src/dmine_agent/headless/_blocks/native.py": {
+      "sha256": "61f16423234dc9d9eac6ee33f0e69e21b8f3985ffdf004d01e2258f308500421",
+      "size": 10341
+    },
+    "src/dmine_agent/headless/_blocks/stats.py": {
+      "sha256": "f1f905deab982cef430a126cf1d63058acd04436778d2c72869c2441eba0d5e0",
+      "size": 2588
+    },
+    "src/dmine_agent/headless/_drillhole/__init__.py": {
+      "sha256": "cc230239655bceba4841a50df1fb27cf3212bd6cf3ba0e8bc8d9e016b991f0e5",
+      "size": 68
+    },
+    "src/dmine_agent/headless/_drillhole/audit.py": {
+      "sha256": "3e524bf3a9a49865b3078417a94e87758c95d9ae66b7872fdaeabfac30d8a8cb",
+      "size": 5538
+    },
+    "src/dmine_agent/headless/_drillhole/compositing.py": {
+      "sha256": "ba15d96f6d319b27d7d9c5e42a1429c8ec3a51846e2b904434fc3803c0841090",
+      "size": 9397
+    },
+    "src/dmine_agent/headless/_drillhole/intervals.py": {
+      "sha256": "b9bd37b7de5557bb160bb6d64793f8f74dddee49faf35394e9e1c9b19638c990",
+      "size": 3987
+    },
+    "src/dmine_agent/headless/_drillhole/odbc.py": {
+      "sha256": "4ecf03816e41ab7ee531ea4e54b320a3d34d7acaeee58325323d0ac555a826a4",
+      "size": 4041
+    },
+    "src/dmine_agent/headless/_drillhole/spans.py": {
+      "sha256": "e0a80e38245ab8a40a8afb8984bf848590d99435623647818a80dea72ec48336",
+      "size": 3102
+    },
+    "src/dmine_agent/headless/_drillhole/trajectory.py": {
+      "sha256": "95f9ac639efac2f4f121b7d4b5ad386c85047e6a086e93e47aa7881a6605f9af",
+      "size": 8268
+    },
+    "src/dmine_agent/headless/_drillhole/weights.py": {
+      "sha256": "4f71fd776a64f4e24a344db610cda097f047fe7f6dcfbdf27877df30d82b34b9",
+      "size": 1848
+    },
+    "src/dmine_agent/headless/_geostat/__init__.py": {
+      "sha256": "d2f5c285d9983d4b631bf2d3d03074d390a701c8416d65ae0cdd76d3b11bfd5e",
+      "size": 76
+    },
+    "src/dmine_agent/headless/_geostat/anisotropy.py": {
+      "sha256": "46c7cc698a26f6b0671e1f3f73d81bdc989238baeaa4a66975a72ae35194e8e6",
+      "size": 4187
+    },
+    "src/dmine_agent/headless/_geostat/compliance.py": {
+      "sha256": "9f443b1867ae9a00549fed298b10d1d8297ca9522d08a4a4f8c708428a82c7f2",
+      "size": 10413
+    },
+    "src/dmine_agent/headless/_geostat/cv.py": {
+      "sha256": "6e9684d0368ca476c1ba53860f42d86fa08064d9b3d966467fb2ad7b30ea1fb1",
+      "size": 2238
+    },
+    "src/dmine_agent/headless/_geostat/idw.py": {
+      "sha256": "29158d05ad57541dcb6366b24e560e58e5c0444334034bdbcf98000ab3058ad0",
+      "size": 3981
+    },
+    "src/dmine_agent/headless/_geostat/kriging.py": {
+      "sha256": "a6923305058a232c08e5186c913e8b6bf0ee3cec58c78429e6cf7038f79d7914",
+      "size": 11470
+    },
+    "src/dmine_agent/headless/_geostat/model.py": {
+      "sha256": "ae0e65e8a93ea8397f20a247168d3a22347cb6a4c90ae46d82b327be2b8d844a",
+      "size": 5838
+    },
+    "src/dmine_agent/headless/_geostat/qkna.py": {
+      "sha256": "122961cd5d016147014fba9b044f1041522ab1b368bc1ad5b3142dd6e42834fa",
+      "size": 5860
+    },
+    "src/dmine_agent/headless/_geostat/search.py": {
+      "sha256": "b99d1a7240c06f628d5e227da6909cd930e0663c0afbcdbcb1564e6a64470ea4",
+      "size": 7315
+    },
+    "src/dmine_agent/headless/_geostat/swath.py": {
+      "sha256": "3c9013e23918ead3c9ae9db60ac389cd68335058d9ade031a0a4a309786261ec",
+      "size": 9467
+    },
+    "src/dmine_agent/headless/_geostat/validation.py": {
+      "sha256": "adba1121e03397ae97433509971784748cda7443bfac2b6a401ebfb3df5add9f",
+      "size": 3422
+    },
+    "src/dmine_agent/headless/_geostat/variogram.py": {
+      "sha256": "e1c37e1d2d9b7f750402ea53cfd1b871f5dc0e633ab021980be44554c40bcdc9",
+      "size": 7209
+    },
+    "src/dmine_agent/headless/_mesh/__init__.py": {
+      "sha256": "115e5d2a9a3841dd331c1ce269cbdddc87dfbc887ac26dc157987dfe244b5d25",
+      "size": 591
+    },
+    "src/dmine_agent/headless/_mesh/cache.py": {
+      "sha256": "c6c22334513c0d5cc0ec64bfc3a2e42c73d07ffc4277ac0666ebef4ec86c6f80",
+      "size": 2535
+    },
+    "src/dmine_agent/headless/_mesh/contacts.py": {
+      "sha256": "3f7ef974533ac618957469e7573eb755e5e90261b2cec37669f52b1d7d226386",
+      "size": 7838
+    },
+    "src/dmine_agent/headless/_mesh/intersections.py": {
+      "sha256": "83508cbc6c5fb2208b3a82479a5b992855d486de47e5c570bc435a8620ea1fcb",
+      "size": 1539
+    },
+    "src/dmine_agent/headless/_mesh/properties.py": {
+      "sha256": "5651f2c0eae6ce771eab4bfc2f18bfd61c486812790ff93dea8c2a9ee1f8b6f1",
+      "size": 2083
+    },
+    "src/dmine_agent/headless/_mesh/topology.py": {
+      "sha256": "32602735e2b78407f20a28109a07c648c62602ef8c32eef369207c937df7c49d",
+      "size": 8189
+    },
+    "src/dmine_agent/headless/_spatial/__init__.py": {
+      "sha256": "0f37fcb91823079a1f4b9f4088d1d611e3b912e3cd7415b09b79a71861ad39aa",
+      "size": 49
+    },
+    "src/dmine_agent/headless/_spatial/angles.py": {
+      "sha256": "8c5bfdc9a1df298e02d195734f47eb7c30d5be24e3235beb02d160fd679765b1",
+      "size": 2489
+    },
+    "src/dmine_agent/headless/_spatial/exact.py": {
+      "sha256": "78a1f1dc01940abe501bbe4d5275de266c37677702feb65a0306819d33696282",
+      "size": 3657
+    },
+    "src/dmine_agent/headless/_spatial/planes.py": {
+      "sha256": "f9e8ffaa06d011bb6a5b09b1299c8413b97a86d5f636f31c087d1f6ca5f9828d",
+      "size": 4493
+    },
+    "src/dmine_agent/headless/_topics/__init__.py": {
+      "sha256": "d509ce3c7e6f82957e01808843876806876e38e0593eae9b1aa5fe632200fecd",
+      "size": 60
+    },
+    "src/dmine_agent/headless/_topics/geometry.py": {
+      "sha256": "0d38cb101a2a0a0d93d11f9a32ab4d4c7ed3197774a755ef66cdc5c81a918bb7",
+      "size": 10216
+    },
+    "src/dmine_agent/headless/_topics/reports.py": {
+      "sha256": "ae542426b82b4051cc455342693dd99a647dc390b457d93209ce226b567ab775",
+      "size": 11488
+    },
+    "src/dmine_agent/headless/blk_parser.py": {
+      "sha256": "c7d057266a32a4ca38d3fc86de88f806bef7de4bb786c7ad83ac7512510bd87f",
+      "size": 7917
+    },
+    "src/dmine_agent/headless/crs_guard.py": {
+      "sha256": "5618f39b6bf66389a5a9e10c5e24704dbfc366e56fd68fc5e84119e0d2cc553b",
+      "size": 10116
+    },
+    "src/dmine_agent/headless/geostat_cross.py": {
+      "sha256": "f8f30e2d46bc73fdbc7b88b52899e49777fab2ef3a100f4a412bebe875edbb74",
+      "size": 2576
+    },
+    "src/dmine_agent/headless/geostat_kernels.py": {
+      "sha256": "1af4d32c709a79fe1fbd3e5e508ee16fdc1e918324acfa08cf2bb597d844f4c8",
+      "size": 4597
+    },
+    "src/dmine_agent/headless/mdb_drillhole.py": {
+      "sha256": "af42424c18f677fa3fdfe9c8415560989cf0a48eb1aab428eed8fe6671ca597d",
+      "size": 756
+    },
+    "src/dmine_agent/headless/mesh_firewall.py": {
+      "sha256": "be24fe3c8f8a6ea46b9db17e86931ccff62e63521e9ce427a608fe48abe2e950",
+      "size": 8656
+    },
+    "src/dmine_agent/headless/modeling.py": {
+      "sha256": "6123b84f4ff67a44bfd4c0db08a7b31e951b50d9b1323b59704c6c37a6c080a0",
+      "size": 11862
+    },
+    "src/dmine_agent/headless/spatial_bvh.py": {
+      "sha256": "985b044ef431ee7139d56484e97836a422250be2b8883be70ad1ab59b25016e6",
+      "size": 17440
+    },
+    "src/dmine_agent/headless/topic_audit.py": {
+      "sha256": "26c3a086ce5c968f3d5fdc6cb2b0f00055ea3a327c22f21ff9c286ca4c6b057f",
+      "size": 12367
+    },
+    "src/dmine_agent/interchange/__init__.py": {
+      "sha256": "1322d5b582791a1179e89ed291174bd16c525ecddb80e04186cf1153c5fb7d88",
+      "size": 9741
+    },
+    "src/dmine_agent/interchange/_bundle.py": {
+      "sha256": "aa87b7ef1f070a876e0e49d0b4e86b8d87a7319b2ac1e80cdfba96fec33b2e79",
+      "size": 1070
+    },
+    "src/dmine_agent/interchange/_common.py": {
+      "sha256": "dddfa5f844bb4850bcb389605b1ffa45a2d4084514806c2a9ed066e4f12b6e64",
+      "size": 1896
+    },
+    "src/dmine_agent/interchange/_formats/__init__.py": {
+      "sha256": "86bca22befe17c812d844b3f72a3e3c85223c0eddc66220a1dfea4a996064033",
+      "size": 388
+    },
+    "src/dmine_agent/interchange/_formats/mapgis.py": {
+      "sha256": "c6412785a24d08fe069e019940013fcdd1a235637fdbdf30f3345bcf2860d6df",
+      "size": 2862
+    },
+    "src/dmine_agent/interchange/_formats/surpac.py": {
+      "sha256": "2131c23854c9a245fdc6b8c60c21058a53f1483f1c02dfad657cfe528ad6640e",
+      "size": 6060
+    },
+    "src/dmine_agent/interchange/_formats/tables.py": {
+      "sha256": "7b384482c00130521dd30b0a5a46570979a3db6329fbd8b88d44e31816184305",
+      "size": 5066
+    },
+    "src/dmine_agent/interchange/formats.py": {
+      "sha256": "f105428bf0e7322faaf5d29e467dda2959dd27bc325101f401c0620117314a32",
+      "size": 8618
+    },
+    "src/dmine_agent/interchange/vectors.py": {
+      "sha256": "324d41269418830d3b9282b44ff7f487b887022d1a3df3bb902cb2ea3647fda0",
+      "size": 8350
+    },
+    "src/dmine_agent/ledger.py": {
+      "sha256": "98ca951e042832ba0a321d96b831a5a715c6b2ef723fed0d4101e0e40bef942e",
+      "size": 16157
+    },
+    "src/dmine_agent/mcp_server.py": {
+      "sha256": "c5808ea3a09798558832114289c2a6d5e927f92eed0c54de279a09f9d8af67ff",
+      "size": 10550
+    },
+    "src/dmine_agent/observability.py": {
+      "sha256": "ac5b1ce7a17133391d46d591bf57960ef4375d474e2cc988b635f4228cd5eeef",
+      "size": 5511
+    },
+    "src/dmine_agent/protocol_fsm.py": {
+      "sha256": "248382333636e04946d3bb912d9cc3fa6fcc385614283b9aa8fb0e51a4b3a3f5",
+      "size": 4847
+    },
+    "src/dmine_agent/qa/__init__.py": {
+      "sha256": "e2418694dad05a17d60fa8dc77d09be026b5e14d53fe1ceef1be0e026cb8b45b",
+      "size": 39
+    },
+    "src/dmine_agent/qa/_qualification/__init__.py": {
+      "sha256": "5c5f48a7a6234cc38c7a856192363511bbe7ac74f16a33fbf765bd6cb395b13d",
+      "size": 53
+    },
+    "src/dmine_agent/qa/_qualification/acceptance.py": {
+      "sha256": "cd8db4ac465c7339d1719ae338b2b624e4f85713cb8d21f499dafa89008eb951",
+      "size": 5742
+    },
+    "src/dmine_agent/qa/_qualification/iq_oq_pq.py": {
+      "sha256": "dcfa8a18269a03cb51a85e741e02f9f4139272957bf2c86285fc3a5089b78a8a",
+      "size": 5339
+    },
+    "src/dmine_agent/qa/_qualification/sealing.py": {
+      "sha256": "dc3c921f80a6a400f03398628afddd2a6e540d123acc6755d24dde4574a4d40e",
+      "size": 1493
+    },
+    "src/dmine_agent/qa/data_plane.py": {
+      "sha256": "023c9858562ff2006a292d9bd55d2e8562c34576dea477fc9b2cd8fc3b680c32",
+      "size": 1591
+    },
+    "src/dmine_agent/qa/metamorphic_suite.py": {
+      "sha256": "552dec9e8d4720cfe5fe2a974c8f0bc0200db96ae400f7c7a59dc40841c56e1b",
+      "size": 4345
+    },
+    "src/dmine_agent/qa/qualification.py": {
+      "sha256": "eed648326f639379e8b4ece6d3cbf0a7e3c70f1c636cb921f99eed33ad3f05d2",
+      "size": 6194
+    },
+    "src/dmine_agent/qa/visual_diff.py": {
+      "sha256": "ca59b9d8a8deeb14044cd3c28be70257221ceac8a413042c5889c6e64032ab08",
+      "size": 4221
+    },
+    "src/dmine_agent/sdk.py": {
+      "sha256": "88d373349721bbe963db7cdb34546d9f8571c0fda60d897fe1929ccc5d57588b",
+      "size": 1881
+    },
+    "src/dmine_agent/shadow_launcher.py": {
+      "sha256": "2669c30ffcadb2e21fa8564b2cd6186d87e60e972b5f5430291d422933e953fd",
+      "size": 15340
+    },
+    "src/dmine_agent/surfaces.py": {
+      "sha256": "a42075a70cf686af8a06736585e36efae17656f46cdf405a9f9ca44b8edf0549",
+      "size": 1329
+    }
+  },
+  "schema": "3dmine-release/v1",
+  "version": "1.3.0"
+}

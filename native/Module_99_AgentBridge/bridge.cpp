@@ -11,6 +11,7 @@
 #include <cstring>
 #include <string>
 #include <memory>
+#include <new>
 
 namespace {
 constexpr uint32_t magic = 0x324d4441;
@@ -38,7 +39,8 @@ struct Reply {
 };
 static_assert(sizeof(Request) == 80 && sizeof(Reply) == 544, "pipe wire layout");
 struct Job {
-    Request input;
+    const Request input;
+    const bool draft_dispatch;
     Reply output;
     HANDLE ready;
     volatile LONG references, started;
@@ -57,7 +59,6 @@ HWND frame;
 Dialog modal_windows[32];
 unsigned int modal_count;
 bool modal_overflow;
-bool draft_dispatch;
 HWND test_modal;
 uint64_t revision = 1;
 wchar_t work_path[MAX_PATH], frame_title[256];
@@ -132,7 +133,6 @@ void snapshot(Reply& reply, Status status) {
     reply.ui_thread = load_thread;
     reply.flags = modal_count || modal_overflow ? 1u : 0u;
     if (block_report_symbol) reply.flags |= 2u;
-    if (draft_dispatch) reply.flags |= 4u;
     if (modal_count) StringCchCopyW(reply.title, ARRAYSIZE(reply.title), modal_windows[modal_count - 1].title);
     else StringCchCopyW(reply.title, ARRAYSIZE(reply.title), frame_title);
     ReleaseSRWLockShared(&state);
@@ -142,13 +142,16 @@ void complete(Job* job, Status status, uint32_t flags = 0) {
     if (WaitForSingleObject(job->ready, 0) == WAIT_OBJECT_0) return;
     snapshot(job->output, status);
     job->output.flags |= flags;
+    // A modal hook may complete the admitted job before execute returns.
+    // A pre-existing modal or policy rejection is never an acknowledgement.
+    if (job->draft_dispatch && (status == Ok || active_job == job)) job->output.flags |= 4u;
     SetEvent(job->ready);
 }
 
 void release(Job* job) {
     if (InterlockedDecrement(&job->references) == 0) {
         CloseHandle(job->ready);
-        HeapFree(GetProcessHeap(), 0, job);
+        delete job;
     }
 }
 
@@ -213,37 +216,26 @@ bool emit(HANDLE handle, const void* data, DWORD size) {
     return WriteFile(handle, data, size, &written, nullptr) && written == size;
 }
 
-struct Vc10Point { double x, y, z; };
-template<class T> struct Vc10Vector { T* first; T* last; T* capacity; };
-struct ReserveHeader {
-    uint32_t magic, vertices, triangles;
-    int method;
-    double nominal_density;
-    char density[64], category[64], ore[64], grade[64];
-};
-static_assert(sizeof(Vc10Point) == 24 && sizeof(Vc10Vector<Vc10Point>) == 24 && sizeof(ReserveHeader) == 280,
-              "frozen VC10 data layout");
-using ReserveCall = bool (*)(void*, const Vc10Vector<Vc10Point>&, const Vc10Vector<int>&, const int&,
-                            const double&, const void*, const void*, const void*, const void*,
-                            double&, double&, double&, Vc10Vector<double>&);
-using Vc10Alloc = void* (*)(size_t);
-using Vc10Free = void (*)(void*);
-using ArraySetAtGrow = void (*)(void*, ptrdiff_t, const void*);
+#include "detail/reserve_layout.hpp"
+#include "detail/capture.hpp"
+#include "detail/reports.hpp"
 
-struct LegacyString {
-    void* instance = nullptr;
-    explicit LegacyString(const char* value) {
-        make_string(&instance);
-        format_string(&instance, "%s", value);
-    }
-    ~LegacyString() { destroy_string(&instance); }
-};
+bool physical_file(const wchar_t* path) {
+    auto attributes = GetFileAttributesW(path);
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
 
-bool physical_file(const wchar_t* path);
-
-bool read_exact(HANDLE handle, void* bytes, DWORD length) {
-    DWORD read = 0;
-    return ReadFile(handle, bytes, length, &read, nullptr) && read == length;
+bool vendor_path(const wchar_t* path, char (&ansi)[MAX_PATH]) {
+    const UINT page = GetACP();
+    const bool unicode_page = page == CP_UTF8 || page == 54936;
+    const DWORD flags = unicode_page ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+    BOOL lossy = FALSE;
+    int bytes = WideCharToMultiByte(page, flags, path, -1, ansi, ARRAYSIZE(ansi),
+                                    nullptr, unicode_page ? nullptr : &lossy);
+    if (bytes <= 0 || lossy || ansi[bytes - 1] != '\0') return false;
+    wchar_t decoded[MAX_PATH];
+    return MultiByteToWideChar(page, 0, ansi, bytes, decoded, ARRAYSIZE(decoded)) > 0 &&
+           wcscmp(decoded, path) == 0;
 }
 
 bool direct_reserves(const wchar_t* output, uint32_t& flags) {
@@ -270,25 +262,13 @@ bool direct_reserves(const wchar_t* output, uint32_t& flags) {
     if (file == INVALID_HANDLE_VALUE) return false;
     auto close_handle = [](void* ptr) { CloseHandle(ptr); };
     std::unique_ptr<void, decltype(close_handle)> owned_file(file, close_handle);
-    LARGE_INTEGER length = {};
     ReserveHeader header = {};
-    if (!GetFileSizeEx(file, &length) || !read_exact(file, &header, sizeof(header)) ||
-        header.magic != 0x31535244 || header.vertices < 4 || header.vertices > 100000 ||
-        header.triangles < 4 || header.triangles > 100000 || header.method < 0 || header.method > 2 ||
-        !std::isfinite(header.nominal_density) || header.nominal_density <= 0 || header.nominal_density > 30) return false;
-    for (auto* field : {header.density, header.category, header.ore, header.grade})
-        if (!field[0] || strnlen_s(field, 64) == 64) return false;
+    if (!read_reserve_header(file, header)) return false;
     const auto point_bytes = header.vertices * sizeof(Vc10Point), face_bytes = header.triangles * 4 * sizeof(int);
-    if (length.QuadPart != static_cast<LONGLONG>(sizeof(header) + point_bytes + face_bytes)) return false;
     std::unique_ptr<void, Vc10Free> point_memory(alloc(point_bytes), free), face_memory(alloc(face_bytes), free);
     auto points = static_cast<Vc10Point*>(point_memory.get());
     auto faces = static_cast<int*>(face_memory.get());
-    if (!points || !faces || !read_exact(file, points, static_cast<DWORD>(point_bytes)) ||
-        !read_exact(file, faces, static_cast<DWORD>(face_bytes))) return false;
-    for (auto* p = points; p < points + header.vertices; ++p)
-        if (!std::isfinite(p->x) || !std::isfinite(p->y) || !std::isfinite(p->z)) return false;
-    for (uint32_t i = 0; i < header.triangles * 4; ++i)
-        if (i % 4 == 0 ? faces[i] != 3 : faces[i] < 0 || static_cast<uint32_t>(faces[i]) >= header.vertices) return false;
+    if (!read_reserve_geometry(file, header, points, faces)) return false;
 
     flags = 0x300;
     Vc10Vector<Vc10Point> vertices = {points, points + header.vertices, points + header.vertices};
@@ -316,351 +296,10 @@ bool direct_reserves(const wchar_t* output, uint32_t& flags) {
         return false;
     }
     flags = 0x600;
-    if (!std::isfinite(volume) || !std::isfinite(ore) || !std::isfinite(waste) || volume <= 0 || ore < 0 || waste < 0)
-        return false;
-    char json[512];
-    const int bytes = sprintf_s(json, "{\"schema\":\"dmine-reserves/v1\",\"volume_m3\":%.17g,"
-        "\"ore_tonnes\":%.17g,\"other_tonnes\":%.17g,\"grade_percent\":%.17g,\"metal_tonnes\":%.17g}",
-        volume, ore, waste, grade, ore * grade / 100);
-    if (bytes <= 0) return false;
-    auto result = CreateFileW(output, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (result == INVALID_HANDLE_VALUE) return false;
-    bool written = emit(result, json, bytes) && FlushFileBuffers(result);
-    CloseHandle(result);
-    return written;
+    return write_reserves(output, volume, ore, waste, grade);
 }
 
-bool capture(const wchar_t* path) {
-    auto* view = get_view();
-    if (!view || !get_view_window || !force_update) return false;
-    HWND window = get_view_window(view);
-    if (!IsChild(frame, window) || !IsWindowVisible(window)) return false;
-    force_update(view);
-    RECT rect;
-    if (!GetClientRect(window, &rect) || rect.right < 16 || rect.bottom < 16 ||
-        rect.right > 4096 || rect.bottom > 4096) return false;
-    HDC src = GetDC(window), copy = CreateCompatibleDC(src);
-    BITMAPINFO info = {};
-    auto& header = info.bmiHeader;
-    header.biSize = sizeof(header);
-    header.biWidth = rect.right;
-    header.biHeight = -rect.bottom;
-    header.biPlanes = 1;
-    header.biBitCount = 32;
-    DWORD bytes = static_cast<DWORD>(rect.right * rect.bottom * 4);
-    void* pixels = nullptr;
-    HBITMAP bitmap = CreateDIBSection(src, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-    bool ok = false;
-    if (src && copy && bitmap) {
-        auto previous = SelectObject(copy, bitmap);
-        if (previous && BitBlt(copy, 0, 0, rect.right, rect.bottom, src, 0, 0, SRCCOPY)) {
-            GdiFlush();
-            auto* data = static_cast<const DWORD*>(pixels);
-            bool varied = false;
-            for (DWORD index = 1; index < bytes / 4 && !varied; ++index)
-                varied = ((data[index] ^ data[0]) & 0xffffff) != 0;
-            wchar_t partial[MAX_PATH];
-            if (varied && SUCCEEDED(StringCchPrintfW(partial, ARRAYSIZE(partial), L"%s.part", path))) {
-                HANDLE file = CreateFileW(partial, GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (file != INVALID_HANDLE_VALUE) {
-                    BITMAPFILEHEADER bmp = {0x4d42, sizeof(bmp) + sizeof(header) + bytes, 0, 0, sizeof(bmp) + sizeof(header)};
-                    ok = emit(file, &bmp, sizeof(bmp)) && emit(file, &header, sizeof(header)) && emit(file, pixels, bytes) && FlushFileBuffers(file);
-                    CloseHandle(file);
-                    ok = ok && MoveFileExW(partial, path, MOVEFILE_WRITE_THROUGH);
-                    if (!ok) DeleteFileW(partial);
-                }
-            }
-        }
-        if (previous) SelectObject(copy, previous);
-    }
-    if (bitmap) DeleteObject(bitmap);
-    if (copy) DeleteDC(copy);
-    if (src) ReleaseDC(window, src);
-    return ok;
-}
-
-// Read the active document through the vendor's Python bindings. All Python
-// object ownership and VC10 containers stay within the vendor runtime.
-const char geometry_procedure[] = R"PY(
-import mine
-from mine_enum import EntityType
-
-entities = mine.ViewportEntityIter(mine.GetActiveDbDatabase(), EntityType.kSolidsObject)
-if not 0 < entities.size() <= 64:
-    raise ValueError('expected active solid entities')
-solids = []
-for index in xrange(entities.size()):
-    face = mine.pyDbFace(entities.at(index))
-    if not face.isClosed():
-        raise ValueError('active solid has an open surface')
-    points, indices = mine.ListPoint3d(), mine.ListInt()
-    face.showVertexData(points)
-    face.showFaceList(indices)
-    count = face.getTriCount()
-    if not (3 <= points.size() <= 20000 and 1 <= count <= 12000 and indices.size() == 4 * count):
-        raise ValueError('unsupported native solid topology')
-    triangles = []
-    for offset in xrange(0, indices.size(), 4):
-        if indices.at(offset) != 3:
-            raise ValueError('expected native triangle list')
-        triangles.append([indices.at(offset + j) for j in (1, 2, 3)])
-    vertices = [[point.x, point.y, point.z] for point in (points.at(i) for i in xrange(points.size()))]
-    solids.append({'native_volume_m3': abs(face.getGtsVolume()), 'vertices': vertices, 'faces': triangles})
-report = {'schema': 'dmine-solid-geometry/v1', 'solids': solids}
-)PY";
-
-const char topic_geometry_procedure[] = R"PY(
-import mine
-from mine_enum import EntityType
-
-db = mine.GetActiveDbDatabase()
-counts = {}
-surfaces = []
-polylines = []
-budget = 5000000
-seen = set()
-for kind in (EntityType.kSolidsObject, EntityType.kStringsObject, EntityType.kUnkownObject):
-    entities = mine.ViewportEntityIter(db, kind)
-    if entities.size() > 4096:
-        raise ValueError('topic entity count exceeds audit limit')
-    for index in xrange(entities.size()):
-        obj = entities.at(index)
-        object_id = obj.GetObjectID()
-        if object_id in seen:
-            continue
-        seen.add(object_id)
-        entity_type = obj.GetType()
-        name = obj.GetName().decode('mbcs', 'replace')
-        if not name.startswith('AcDb'):
-            name = str(entity_type)
-        counts[name] = counts.get(name, 0) + 1
-        if entity_type == 4 and kind == EntityType.kSolidsObject:
-            face = mine.pyDbFace(obj)
-            points, indices = mine.ListPoint3d(), mine.ListInt()
-            face.showVertexData(points)
-            face.showFaceList(indices)
-            count = face.getTriCount()
-            budget -= points.size() + 4 * count
-            if budget < 0 or indices.size() != 4 * count:
-                raise ValueError('topic mesh exceeds audit limit or is not triangulated')
-            triangles = []
-            for offset in xrange(0, indices.size(), 4):
-                if indices.at(offset) != 3:
-                    raise ValueError('expected native triangle list')
-                triangles.append([indices.at(offset + j) for j in (1, 2, 3)])
-            vertices = [[p.x, p.y, p.z] for p in (points.at(i) for i in xrange(points.size()))]
-            closed = face.isClosed()
-            surfaces.append({'closed': closed, 'volume_m3': abs(face.getGtsVolume()) if closed else None,
-                             'layer': face.getLayerName().decode('mbcs', 'replace'),
-                             'sublayer': face.getSubLayerName().decode('mbcs', 'replace'),
-                             'vertices': vertices, 'faces': triangles})
-        elif entity_type == 1 and kind == EntityType.kStringsObject:
-            line = mine.pyDb3DPolyline(obj)
-            budget -= line.getCount()
-            if budget < 0:
-                raise ValueError('topic polylines exceed audit limit')
-            points = [[p.x, p.y, p.z] for p in (line.getAt(i) for i in xrange(line.getCount()))]
-            polylines.append({'closed': line.isClosed(), 'length_m': line.get3DLength(), 'vertices': points})
-report = {'schema': 'dmine-topic-geometry/v1', 'entities': counts, 'surfaces': surfaces, 'polylines': polylines}
-)PY";
-
-const char block_report_procedure[] = R"PY(
-import mine
-from mine_enum import Block_Select_Sample_Type
-
-stem = output_path[:-5]
-model = mine.GetActiveDbDatabase().getBlockModel()
-model_path = model.getBlockModelPath().decode('mbcs')
-if not model.getConnect() or os.path.normcase(os.path.abspath(model_path)) != os.path.normcase(stem + u'.blk'):
-    raise ValueError('expected the staged block model in the active drawing')
-def totals(blocks):
-    count = blocks.size()
-    if not 0 < count <= 400000:
-        raise ValueError('block list is empty or exceeds audit limit')
-    report = mine.BlocksReport(model)
-    if not report.runIt(blocks):
-        raise ValueError('vendor could not summarize block model')
-    sizes = {}
-    for i in xrange(count):
-        p = blocks.getBlockSize(i)
-        size = (p.x, p.y, p.z)
-        sizes[size] = sizes.get(size, 0) + 1
-    return {'volume_m3': report.getTotalVolume(), 'block_count': count,
-            'size_counts': [list(size) + [quantity] for size, quantity in sorted(sizes.items())]}
-blocks = mine.ListBlocks(model, True)
-full = totals(blocks)
-selected = mine.ListBlocks(model, False)
-constraint_ok = selected.addSolidsConstraintByFile((stem + u'.3dm').encode('mbcs'), True,
-                                                    Block_Select_Sample_Type.kSelectSampleInsideSolid)
-inside = totals(selected) if constraint_ok and selected.size() else None
-report = {'schema': 'dmine-block-report/v1', 'full_model': full, 'inside_solid': inside,
-          'constraint_accepted': bool(constraint_ok)}
-)PY";
-
-const char reserve_cells_procedure[] = R"PY(
-import mine
-
-db = mine.GetActiveDbDatabase()
-model = db.getBlockModel()
-if not model.getConnect():
-    raise ValueError('no active block model')
-cells = mine.ListBlocks(model, True)
-if not 0 < cells.size() <= 400000:
-    raise ValueError('block count invalid')
-rows = []
-for i in xrange(cells.size()):
-    size, center = cells.getBlockSize(i), cells.getBlockCenter(i)
-    rows.append([center.x, center.y, center.z, size.x, size.y, size.z,
-                 cells.getBlockValueAt(i, 'TFe'), cells.getBlockValueAt(i, u'\u6bd4\u91cd'.encode('mbcs')),
-                 cells.getBlockStringAt(i, u'\u7c7b\u578b'.encode('mbcs'), 0).decode('mbcs', 'replace')])
-report = {'schema': 'dmine-reserve-cells/v1', 'rows': rows}
-)PY";
-
-const char save_strings_procedure[] = R"PY(
-import mine
-from mine_enum import EntityType
-
-db = mine.GetActiveDbDatabase()
-iterators = [mine.ViewportEntityIter(db, kind) for kind in (EntityType.kStringsObject, EntityType.kUnkownObject)]
-selected = {}
-for entities in iterators:
-    if entities.size() > 4096:
-        raise ValueError('topic entity count exceeds audit limit')
-    for i in xrange(entities.size()):
-        obj = entities.at(i)
-        if obj.GetType() in (13, 31):
-            selected[obj.GetObjectID()] = obj
-types = set(obj.GetType() for obj in selected.values())
-if types not in ({13}, {31}):
-    raise ValueError('unsupported entity types for topic export')
-target = output_path[:-5] + u'.3ds'
-if os.path.lexists(target):
-    raise ValueError('topic output already exists')
-objects = mine.ListDb()
-for object_id in sorted(selected):
-    objects.push_back(selected[object_id])
-saved = mine.pyFileSave(target.encode('mbcs')).writeFile(db, objects)
-report = {'schema': 'dmine-topic-strings/v1', 'entity_count': objects.size(),
-          'entity_type': min(types), 'saved': bool(saved) and os.path.isfile(target)}
-)PY";
-
-const char active_procedure[] = R"PY(
-import mine
-from mine_enum import EntityType
-
-db = mine.GetActiveDbDatabase()
-records = {}
-objects = mine.ListDb()
-for kind in sorted(set(value for key, value in vars(EntityType).items()
-                       if key.startswith('k') and isinstance(value, (int, long)))):
-    entities = mine.ViewportEntityIter(db, kind)
-    if entities.size() > 100000:
-        raise ValueError('active drawing exceeds entity limit')
-    for i in xrange(entities.size()):
-        obj = entities.at(i)
-        identity = obj.GetObjectID()
-        if identity in records:
-            continue
-        records[identity] = obj
-        objects.push_back(obj)
-
-suffix = os.path.splitext(output_path)[1].lower()
-if suffix == '.json':
-    model = db.getBlockModel()
-    connected = model.getConnect()
-    drillholes = db.getDrillHoleManage()
-    paper = db.getPaperLayoutManager()
-    fields = [{'name': model.getAttriNameAt(i).decode('mbcs'), 'type': model.getAttriTypeAt(i)}
-              for i in xrange(model.getAttriCount())] if connected else []
-    report = {'schema': 'dmine-active-entities/v1', 'entities': [
-        {'id': str(identity), 'type': int(obj.GetType()), 'class': obj.GetName().decode('mbcs', 'replace')}
-        for identity, obj in sorted(records.items())],
-        'block_model': {'connected': bool(connected), 'fields': fields},
-        'drillhole_databases': drillholes.getCount() if drillholes is not None else 0,
-        'paper_layouts': paper.getLayoutCount() if paper is not None else 0}
-else:
-    target = output_path
-    output_path += u'.json'
-    if os.path.lexists(target) or os.path.lexists(output_path):
-        raise ValueError('active drawing output already exists')
-    if suffix == '.blk':
-        model = db.getBlockModel()
-        saved = model.getConnect() and model.write3DMineBlkFile(target.encode('mbcs'))
-    elif suffix == '.dxf':
-        saved = mine.pyFileSaveCad(target.encode('mbcs')).writeFile(db, objects)
-    else:
-        saved = mine.pyFileSave(target.encode('mbcs')).writeFile(db, objects)
-    if not saved or not os.path.isfile(target) or not os.path.getsize(target):
-        raise ValueError('vendor did not write the drawing')
-    report = {'schema': 'dmine-active-export/v1', 'entities': objects.size(), 'bytes': os.path.getsize(target)}
-)PY";
-
-const char report_footer[] = R"PY(
-data = json.dumps(report, allow_nan=False)
-partial = output_path + u'.part'
-fd = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_BINARY)
-try:
-    with os.fdopen(fd, 'wb') as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.rename(partial, output_path)
-finally:
-    if os.path.isfile(partial):
-        os.remove(partial)
-)PY";
-
-Status export_report(const wchar_t* path, const char* procedure) {
-    HMODULE py = GetModuleHandleW(L"python27.dll");
-    if (!py || !GetModuleHandleW(L"Module_40_Python.dll")) return Unsupported;
-    auto initialized_py = lookup<int (*)()>(py, "Py_IsInitialized");
-    auto ensure = lookup<int (*)()>(py, "PyGILState_Ensure");
-    auto release_gil = lookup<void (*)(int)>(py, "PyGILState_Release");
-    auto new_dict = lookup<void* (*)()>(py, "PyDict_New");
-    auto builtins = lookup<void* (*)()>(py, "PyEval_GetBuiltins");
-    auto put = lookup<int (*)(void*, const char*, void*)>(py, "PyDict_SetItemString");
-    auto unicode = lookup<void* (*)(const wchar_t*, ptrdiff_t)>(py, "PyUnicodeUCS2_FromWideChar");
-    auto run = lookup<void* (*)(const char*, int, void*, void*, void*)>(py, "PyRun_StringFlags");
-    auto decref = lookup<void (*)(void*)>(py, "Py_DecRef");
-    auto clear_error = lookup<void (*)()>(py, "PyErr_Clear");
-    if (!initialized_py || !initialized_py() || !ensure || !release_gil || !new_dict || !builtins ||
-        !put || !unicode || !run || !decref || !clear_error) return Unsupported;
-    int gil = ensure();
-    void* scope = new_dict();
-    void* filename = unicode(path, static_cast<ptrdiff_t>(wcslen(path)));
-    void* result = nullptr;
-    std::string source = std::string("import json\nimport os\n") + procedure + report_footer;
-    if (scope && filename && put(scope, "__builtins__", builtins()) == 0 && put(scope, "output_path", filename) == 0)
-        result = run(source.c_str(), 257, scope, scope, nullptr);  // Py_file_input
-    const bool ok = result != nullptr;
-    if (result) decref(result);
-    if (filename) decref(filename);
-    if (scope) decref(scope);
-    if (!ok) clear_error();
-    release_gil(gil);
-    return ok ? Ok : Failed;
-}
-
-const char* topic_command(const char* name) {
-    if (strnlen_s(name, 64) == 64) return nullptr;
-    if (strcmp(name, "pit") == 0) return "AppServerM14::PitOptimise";
-    if (strcmp(name, "schedule") == 0) return "AppServerM16::SchedularSetup";
-    if (strcmp(name, "vent") == 0) return "AppServerM9::VentSimulate";
-    if (strcmp(name, "block") == 0) return "AppServerM6::BlockReportSortBySolid";
-    return nullptr;
-}
-
-const CommandEntry* lookup_command(const char* key) {
-    if (strnlen_s(key, 64) == 64) return nullptr;
-    for (const auto& entry : command_entries)
-        if (strcmp(key, entry.key) == 0) return &entry;
-    return nullptr;
-}
-
-bool physical_file(const wchar_t* path) {
-    auto attributes = GetFileAttributesW(path);
-    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
-}
+#include "detail/actions.hpp"
 
 Status execute(Job* job, uint32_t& flags) {
     const Request& request = job->input;
@@ -671,134 +310,16 @@ Status execute(Job* job, uint32_t& flags) {
     if (modal_count || modal_overflow) return Modal;
     if (request.revision != revision) return Stale;
     if (active_job) return Busy;
-    if (request.action == Probe) {
-        if (get_database()) flags |= 4u;
-        if (get_view()) flags |= 8u;
-        if (GetModuleHandleW(L"Module_40_Python.dll")) flags |= 16u;
-        HMODULE python = GetModuleHandleW(L"python27.dll");
-        auto initialized_py = python ? lookup<int (*)()>(python, "Py_IsInitialized") : nullptr;
-        if (initialized_py && initialized_py()) flags |= 32u;
-        if (GetModuleHandleW(L"mine.pyd")) flags |= 64u;
-        return Ok;
-    }
+    if (request.action == Probe) return probe_runtime(flags);
 
-    wchar_t path[MAX_PATH];
-    const char* vendor_text = "AppServerM0::ZoomBack";
-    char ansi[MAX_PATH];
-    if (request.action == TopicCommand) {
-        vendor_text = topic_command(request.argument);
-        if (!vendor_text) return Invalid;
-    }
-    if (request.action == RunCommand) {
-        const auto* entry = lookup_command(request.argument);
-        if (!entry) return Invalid;
-        if (entry->restricted) return PolicyRestricted;
-        vendor_text = entry->command;
-    }
-    if (request.action == RunDraftCommand) {
-        // The sign-off draft gate only admits the policy-restricted blasting
-        // CAD set. Non-blasting commands keep their regular RunCommand path,
-        // and every restricted entry still refuses the default action.
-        const auto* entry = lookup_command(request.argument);
-        if (!entry) return Invalid;
-        if (!entry->restricted) return PolicyRestricted;
-        vendor_text = entry->command;
-    }
-    if (request.action == Open || request.action == Capture || request.action == SolidGeometry ||
-        request.action == TopicGeometry || request.action == BlockReport || request.action == SaveTopicStrings ||
-        request.action == Inventory || request.action == SaveActive || request.action == DirectReserves ||
-        request.action == ReserveCells) {
-        if (!work_file(request.argument, path)) return Invalid;
-        auto extension = wcsrchr(path, L'.');
-        if (!extension) return Invalid;
-        if (request.action == Capture) {
-            if (_wcsicmp(extension, L".bmp") != 0) return Invalid;
-        } else if (request.action == SaveActive) {
-            if (_wcsicmp(extension, L".3dm") != 0 && _wcsicmp(extension, L".3ds") != 0 &&
-                _wcsicmp(extension, L".dxf") != 0 && _wcsicmp(extension, L".blk") != 0) return Invalid;
-            if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) return Invalid;
-        } else if (request.action != Open) {
-            if (_wcsicmp(extension, L".json") != 0) return Invalid;
-            if (request.action == BlockReport) {
-                std::wstring stem(path, extension);
-                if (!physical_file((stem + L".blk").c_str()) || !physical_file((stem + L".3dm").c_str())) return Invalid;
-            }
-        } else {
-            if (_wcsicmp(extension, L".3dm") != 0 && _wcsicmp(extension, L".3ds") != 0 &&
-                _wcsicmp(extension, L".dxf") != 0 && _wcsicmp(extension, L".blk") != 0) return Invalid;
-            if (!physical_file(path)) return Invalid;
-            BOOL lossy = FALSE;
-            if (!WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, path, -1, ansi, ARRAYSIZE(ansi), nullptr, &lossy) || lossy) return Invalid;
-            vendor_text = ansi;
-        }
-    }
-    if (request.action != Open && request.action != Capture && request.action != ZoomBack &&
-        request.action != ShortZoom && request.action != TestModal && request.action != FitWorld &&
-        request.action != SolidGeometry && request.action != TopicCommand &&
-        request.action != TopicGeometry && request.action != BlockReport && request.action != SaveTopicStrings &&
-        request.action != RunCommand && request.action != RunDraftCommand &&
-        request.action != Inventory && request.action != SaveActive &&
-        request.action != DirectReserves && request.action != ReserveCells) return Unsupported;
+    PreparedAction prepared;
+    const auto admission = prepare_action(request, prepared);
+    if (admission != Ok) return admission;
     AcquireSRWLockExclusive(&state);
     ++revision;
     ReleaseSRWLockExclusive(&state);
     active_job = job;
-    if (request.action == RunDraftCommand) {
-        // The draft bit rides every snapshot taken during the vendor dispatch,
-        // including modal completions raised by the CBT hook, so the Python
-        // receipt layer can verify the native side acknowledged draft mode.
-        AcquireSRWLockExclusive(&state);
-        draft_dispatch = true;
-        ReleaseSRWLockExclusive(&state);
-    }
-    Status status = Ok;
-    if (request.action == TestModal) {
-        MessageBoxW(frame, L"Private-desktop bridge verification", L"DMine bridge modal test", MB_OK);
-    } else if (request.action == FitWorld) {
-        auto* view = get_view();
-        if (view && fit_world && force_update) {
-            fit_world(view, nullptr);
-            force_update(view);
-        } else {
-            status = Unsupported;
-        }
-    } else if (request.action == Capture) {
-        if (!capture(path)) status = Failed;
-    } else if (request.action == SolidGeometry) {
-        status = export_report(path, geometry_procedure);
-    } else if (request.action == TopicGeometry) {
-        status = export_report(path, topic_geometry_procedure);
-    } else if (request.action == BlockReport) {
-        status = export_report(path, block_report_procedure);
-    } else if (request.action == SaveTopicStrings) {
-        status = export_report(path, save_strings_procedure);
-    } else if (request.action == SaveActive || request.action == Inventory) {
-        status = export_report(path, active_procedure);
-    } else if (request.action == DirectReserves) {
-        status = direct_reserves(path, flags) ? Ok : Failed;
-    } else if (request.action == ReserveCells) {
-        status = export_report(path, reserve_cells_procedure);
-    } else {
-        // CString's sole instance field is its VC10-owned character pointer.
-        // By-value RunCommand owns destruction. OpenFile borrows the string.
-        alignas(16) void* legacy = nullptr;
-        make_string(&legacy);
-        format_string(&legacy, "%s", request.action == ShortZoom ? "ZoomBack" : vendor_text);
-        if (request.action == Open) {
-            open_file(&legacy, get_database());
-            destroy_string(&legacy);
-        } else if (request.action == ZoomBack || request.action == TopicCommand ||
-                   request.action == RunCommand || request.action == RunDraftCommand) {
-            command(&legacy);
-        } else {
-            short_command(&legacy);
-        }
-    }
-    if (request.action == RunDraftCommand) {
-        AcquireSRWLockExclusive(&state);
-        draft_dispatch = false;
-        ReleaseSRWLockExclusive(&state);
-    }
+    const auto status = perform_action(request, prepared, flags);
     active_job = nullptr;
     return status;
 }
@@ -862,13 +383,11 @@ LRESULT CALLBACK attach_on_ui(int code, WPARAM wparam, LPARAM lparam) {
 void handle_request(const Request& input, Reply& output) {
     if (input.signature != magic) return snapshot(output, Invalid);
     if (input.action == Inspect) return snapshot(output, Ok);
-    auto* job = static_cast<Job*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(Job)));
+    auto* job = new (std::nothrow) Job{input, input.action == RunDraftCommand, {}, nullptr, 2, 0};
     if (!job) return snapshot(output, Failed);
-    job->input = input;
-    job->references = 2;
     job->ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!job->ready) {
-        HeapFree(GetProcessHeap(), 0, job);
+        delete job;
         return snapshot(output, Failed);
     }
     AcquireSRWLockExclusive(&state);
@@ -908,7 +427,8 @@ PSECURITY_DESCRIPTOR owner_only() {
 
 DWORD WINAPI serve(void*) {
     if (!bind_vendor()) return 1;
-    if (!GetModuleFileNameW(nullptr, work_path, ARRAYSIZE(work_path))) return 2;
+    const DWORD length = GetModuleFileNameW(nullptr, work_path, ARRAYSIZE(work_path));
+    if (!length || length >= ARRAYSIZE(work_path)) return 2;
     for (int depth = 0; depth < 3; ++depth) {
         auto* last = wcsrchr(work_path, L'\\');
         if (!last) return 2;

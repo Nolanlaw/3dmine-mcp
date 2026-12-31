@@ -1,5 +1,5 @@
-3DMine Agent
-Copyright 2026 3DMine Agent Contributors
+3DMine MCP
+Copyright 2026 3DMine MCP Contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 

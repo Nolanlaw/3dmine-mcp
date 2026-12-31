@@ -65,17 +65,22 @@ NATIVE_NODES = [
 NATIVE_SCOPES = [node["op"] for node in NATIVE_NODES]
 
 
-def native_plan(handle):
+def native_plan(handle, py27_available=True, *, probe_only=False):
+    nodes = [node for node in NATIVE_NODES if
+             (node["id"] == "python" if probe_only else py27_available or node["id"] != "python")]
     return {"schema": "3dmine-plan/v2", "operation_id": "Native-" + uuid4().hex,
-            "capability_token": handle["token"], "expected_generation": handle["generation"], "nodes": NATIVE_NODES}
+            "capability_token": handle["token"], "expected_generation": handle["generation"], "nodes": nodes}
 
 
-def check_native_result(result):
+def check_native_result(result, py27_available):
     assert result["status"] == "ok", result
     outputs = result["data"]["outputs"]
     assert outputs["header"]["header"]["format"] == "3DMine_Block_Model_2.0"
     assert outputs["bridge"]["ui_state"]["session_id"] == outputs["desktop"]["ui_state"]["session_id"]
-    assert len(outputs["python"]["runtime"]["classes"]) == 98
+    if py27_available:
+        assert len(outputs["python"]["runtime"]["classes"]) == 98
+    else:
+        assert set(outputs) == {"header", "bridge", "desktop"}
     assert outputs["desktop"]["tree"]["desktop"].startswith("Dmine-")
 
 
@@ -94,18 +99,21 @@ raise SystemExit(mcp_server.main())
 """
     with subprocess_program(["-c", injection, *(["--native"] if native else [])]) as (process, stderr):
         send(process, INIT)
-        assert json.loads(read_line(process, timeout=75 if native else 20))["result"]["serverInfo"]["name"] == "3dmine-agent"
+        assert json.loads(read_line(process, timeout=75 if native else 20))["result"]["serverInfo"]["name"] == "3dmine-mcp"
         send(process, INITIALIZED)
         send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         raw = read_line(process)
         response = json.loads(raw)
         assert len(response["result"]["tools"]) == 22
-        assert len(raw.rstrip(b"\r\n")) < 22000
+        assert len(raw.rstrip(b"\r\n")) < 20000
         print(f"stdio tools/list full UTF-8 JSON-RPC bytes={len(raw.rstrip())}")
         send(process, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                        "params": {"name": "dmine_status", "arguments": {}}})
         tier = "L3_UI_AUTOMATION" if native else "L0_HEADLESS"
-        assert json.loads(read_line(process))["result"]["structuredContent"]["data"]["tier"] == tier
+        status = json.loads(read_line(process))["result"]["structuredContent"]["data"]
+        assert status["tier"] == tier
+        available = status["py27_available"]
+        assert type(available) is bool and (native or not available)
         send(process, {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                        "params": {"name": "dmine_discover", "arguments": {} }})
         invalid = json.loads(read_line(process))["result"]
@@ -119,9 +127,17 @@ raise SystemExit(mcp_server.main())
                 return result["structuredContent"]
 
             handle = call(5, "dmine_capability", {"scopes": NATIVE_SCOPES})["data"]
-            plan = native_plan(handle)
+            plan = native_plan(handle, available)
             assert call(6, "dmine_plan_compile", {"plan": plan})["status"] == "ok"
-            check_native_result(call(7, "dmine_plan_run", {"plan": plan}))
+            check_native_result(call(7, "dmine_plan_run", {"plan": plan}), available)
+            if not available:
+                send(process, {"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                               "params": {"name": "dmine_plan_run",
+                                          "arguments": {"plan": native_plan(handle, probe_only=True)}}})
+                error = json.loads(read_line(process))["result"]
+                assert error["isError"] is True and error["structuredContent"]["status"] == "error"
+                assert error["structuredContent"]["data"]["code"] == "PY27_UNAVAILABLE"
+                assert call(9, "dmine_status", {})["data"] == status
         process.stdin.close()
         assert process.wait(timeout=15) == 0
         assert process.stdout.read() == b""
@@ -172,7 +188,7 @@ def test_loopback_streamable_http_real_requests(native):
         own = f"127.0.0.1:{port}"
         origin = f"http://{own}"
         success, initialized = _http(port, host=own, origin=origin)
-        assert success == 200 and json.loads(initialized)["result"]["serverInfo"]["name"] == "3dmine-agent"
+        assert success == 200 and json.loads(initialized)["result"]["serverInfo"]["name"] == "3dmine-mcp"
         cases = [
             _http(port, host=f"rebind.invalid:{port}")[0],
             _http(port, host=own, origin="https://cross-site.invalid")[0],
@@ -192,12 +208,22 @@ def test_loopback_streamable_http_real_requests(native):
                     result = await session.call_tool("dmine_discover", {"query": "普通克里金"})
                     assert not result.isError and result.structuredContent["data"]["hits"][0]["key"] == "OrdinaryKriging"
                     if native:
+                        status = await session.call_tool("dmine_status", {})
+                        assert not status.isError
+                        available = status.structuredContent["data"]["py27_available"]
+                        assert type(available) is bool
                         handle = await session.call_tool("dmine_capability", {"scopes": NATIVE_SCOPES})
                         assert not handle.isError
-                        plan = native_plan(handle.structuredContent["data"])
+                        plan = native_plan(handle.structuredContent["data"], available)
                         result = await session.call_tool("dmine_plan_run", {"plan": plan})
                         assert not result.isError
-                        check_native_result(result.structuredContent)
+                        check_native_result(result.structuredContent, available)
+                        if not available:
+                            probe = native_plan(handle.structuredContent["data"], probe_only=True)
+                            error = await session.call_tool("dmine_plan_run", {"plan": probe})
+                            assert error.isError and error.structuredContent["status"] == "error"
+                            assert error.structuredContent["data"]["code"] == "PY27_UNAVAILABLE"
+                            assert (await session.call_tool("dmine_status", {})).structuredContent == status.structuredContent
 
         anyio.run(client_check)
 
