@@ -1,5 +1,6 @@
 """The user's own folder: any file name Windows allows, and files that change while the server runs."""
 
+import os
 import stat
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ from dmine_agent._infra.files import is_reparse
 from dmine_agent._mcp.service import ToolService
 from dmine_agent.sdk import Workspace
 
+WINDOWS_ONLY = pytest.mark.skipif(os.name != "nt", reason="needs Windows")
 BLOCKS = "X,Y,Z,Au\n10,20,30,1.5\n20,20,30,2.5\n"
 
 
@@ -55,6 +57,7 @@ def test_new_changed_and_deleted_files_are_noticed(tmp_path):
         assert workspace.generation > generation
 
 
+@WINDOWS_ONLY
 def test_onedrive_files_are_files_and_links_are_links():
     cloud = SimpleNamespace(st_mode=stat.S_IFREG, st_reparse_tag=0x9000601A,
                             st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
@@ -64,6 +67,7 @@ def test_onedrive_files_are_files_and_links_are_links():
     assert is_reparse(junction)
 
 
+@WINDOWS_ONLY
 def test_a_missing_access_driver_is_explained(tmp_path, monkeypatch):
     from dmine_agent.headless._drillhole import odbc
 
